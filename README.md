@@ -27,4 +27,5 @@ scale0 up
 
 ## License
 
-Apache-2.0
+* `scale0-cli`, `scale0-core`, `scale0-mcp`: **Apache-2.0**
+* `scale0-provider-aws`, `scale0-proxy`, `scale0-agent`: **BSL 1.1** (Source-available; free for personal use, open-source, and small teams up to 10 developers / < \$1M revenue; commercial license required for larger enterprises or hosted PaaS offerings)
