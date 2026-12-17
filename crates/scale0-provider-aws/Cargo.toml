@@ -1,0 +1,17 @@
+[package]
+name = "scale0-provider-aws"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+aws-config = "1.15.0"
+aws-sdk-ec2 = "1.291.0"
+aws-sdk-sts = "1.134.0"
+scale0-core = { version = "0.1.0", path = "../scale0-core" }
+thiserror = "2.0.21"
+tracing = "0.1.45"
+
+[lints]
+workspace = true

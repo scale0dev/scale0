@@ -1,0 +1,22 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/scale0-core",
+    "crates/scale0-provider-aws",
+    "crates/scale0-proxy",
+    "crates/scale0-agent",
+    "crates/scale0-mcp",
+    "crates/scale0-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["scale0 contributors"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

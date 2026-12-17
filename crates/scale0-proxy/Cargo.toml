@@ -1,0 +1,13 @@
+[package]
+name = "scale0-proxy"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+tokio = { version = "1.54.2", features = ["full"] }
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
+
+[lints]
+workspace = true

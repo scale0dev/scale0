@@ -1,0 +1,31 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: scale0 BYOK Cross-Account IAM Role (STS AssumeRole with ExternalId)
+
+Parameters:
+  Scale0ControlPlaneAccountId:
+    Type: String
+    Description: AWS Account ID of scale0 Control Plane
+  ExternalId:
+    Type: String
+    Description: Unique per-organization ExternalId (anti-confused-deputy)
+
+Resources:
+  Scale0ControlPlaneRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "Scale0ControlPlaneRole-${AWS::StackName}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:aws:iam::${Scale0ControlPlaneAccountId}:root"
+            Action: "sts:AssumeRole"
+            Condition:
+              StringEquals:
+                "sts:ExternalId": !Ref ExternalId
+      ManagedPolicyArns:
+        - "arn:aws:iam::aws:policy/PowerUserAccess"
+Outputs:
+  RoleArn:
+    Value: !GetAtt Scale0ControlPlaneRole.Arn
