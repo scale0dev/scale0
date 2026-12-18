@@ -74,6 +74,12 @@ pub trait ProviderHarness: Send + Sync {
     fn external_exists(&self, _id: &str) -> bool {
         true
     }
+
+    /// Called when no tenant of the suite is in use any more (between cases, and between the
+    /// iterations of PRV-002). Harnesses over real infrastructure remove the suite's objects here
+    /// so engines with scarce resources (address pools, quotas) are not exhausted. The default does
+    /// nothing.
+    fn between_runs(&self) {}
 }
 
 /// Harness for [`FakeCloud`].

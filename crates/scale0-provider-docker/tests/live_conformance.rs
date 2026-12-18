@@ -1,37 +1,37 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! DOK-002: the same suite against a real Docker engine.
+//! DOK-002: the FULL conformance suite against a real Docker engine, nothing skipped.
+//!
+//! Faults, simulated latency and armed scenarios are applied by a decorator around the real
+//! engine ([`common::live::FaultyBackend`]); the engine still does the work (and, for
+//! `FailAfter`, really performs the operation whose answer is then "lost").
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
-use common::live::LiveHarness;
+use common::live::FaultyLiveHarness;
 use scale0_provider_conformance::{Outcome, run_all};
 
 #[tokio::test]
 async fn docker_provider_passes_every_requirement_live() {
-    let Some(h) = LiveHarness::connect().await else {
+    let Some(h) = FaultyLiveHarness::connect().await else {
         panic!("no Docker engine is reachable; start Docker to run the live suite");
     };
-    h.cleanup_suite_objects().await;
+    h.live.cleanup_suite_objects().await;
     let report = run_all(&h).await;
-    h.cleanup_suite_objects().await;
+    h.live.cleanup_suite_objects().await;
     for r in &report.results {
         eprintln!("{} {:?}", r.id, r.outcome);
     }
     let skipped: Vec<_> = report.skipped().iter().map(|r| r.id).collect();
-    eprintln!("skipped (need fault injection or simulated latency): {skipped:?}");
+    assert!(
+        skipped.is_empty(),
+        "nothing may be skipped live: {skipped:?}"
+    );
     let report = report.into_result().unwrap();
-    // Only cases that need engine fault injection or simulated latency may be skipped.
-    for id in &skipped {
-        assert!(
-            ["PRV-002", "PRV-009", "PRV-010", "PRV-011"].contains(id),
-            "{id} must not be skipped on a real engine"
-        );
-    }
     let passed = report
         .results
         .iter()
         .filter(|r| r.outcome == Outcome::Pass)
         .count();
-    assert_eq!(passed + skipped.len(), 18);
+    assert_eq!(passed, 18);
 }

@@ -33,25 +33,7 @@ impl MemoryHarness {
         let backend = MemoryBackend::new();
         let injector = FaultInjector::new();
         let scenario: Arc<Mutex<Option<ErrorKind>>> = Arc::new(Mutex::new(None));
-        let inj = injector.clone();
-        let sc = Arc::clone(&scenario);
-        let hook: FaultHook = Arc::new(move || {
-            if let Some(kind) = sc.lock().unwrap_or_else(PoisonError::into_inner).take() {
-                return Fault::FailBefore(BackendError::Provider(ProviderError::new(
-                    kind,
-                    "armed scenario",
-                )));
-            }
-            match inj.next() {
-                scale0_provider_conformance::Decision::Proceed => Fault::Proceed,
-                scale0_provider_conformance::Decision::FailBefore(e) => {
-                    Fault::FailBefore(BackendError::Provider(e))
-                }
-                scale0_provider_conformance::Decision::FailAfter(e) => {
-                    Fault::FailAfter(BackendError::Provider(e))
-                }
-            }
-        });
+        let hook = make_hook(injector.clone(), Arc::clone(&scenario));
         backend.set_fault_hook(Some(hook));
         Self {
             backend,
@@ -97,17 +79,7 @@ impl ProviderHarness for MemoryHarness {
     }
 
     fn arm_scenario(&self, scenario: Scenario) -> bool {
-        let kind = match scenario {
-            Scenario::Throttle => ErrorKind::Throttled,
-            Scenario::QuotaExceeded => ErrorKind::QuotaExceeded {
-                quota: "containers".into(),
-                hint_url: None,
-            },
-            Scenario::PermissionDenied => ErrorKind::PermissionDenied {
-                missing: vec!["docker:socket".into()],
-            },
-            Scenario::CapacityUnavailable => ErrorKind::CapacityUnavailable,
-        };
+        let kind = scenario_kind(scenario);
         *self.scenario.lock().unwrap_or_else(PoisonError::into_inner) = Some(kind);
         true
     }
@@ -123,3 +95,43 @@ impl ProviderHarness for MemoryHarness {
 }
 
 pub mod live;
+
+/// The fault decision shared by the offline and the live harness: an armed scenario fires once,
+/// otherwise the injector's schedule decides.
+pub fn make_hook(injector: FaultInjector, scenario: Arc<Mutex<Option<ErrorKind>>>) -> FaultHook {
+    Arc::new(move || {
+        if let Some(kind) = scenario
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            return Fault::FailBefore(BackendError::Provider(ProviderError::new(
+                kind,
+                "armed scenario",
+            )));
+        }
+        match injector.next() {
+            scale0_provider_conformance::Decision::Proceed => Fault::Proceed,
+            scale0_provider_conformance::Decision::FailBefore(e) => {
+                Fault::FailBefore(BackendError::Provider(e))
+            }
+            scale0_provider_conformance::Decision::FailAfter(e) => {
+                Fault::FailAfter(BackendError::Provider(e))
+            }
+        }
+    })
+}
+
+pub fn scenario_kind(scenario: Scenario) -> ErrorKind {
+    match scenario {
+        Scenario::Throttle => ErrorKind::Throttled,
+        Scenario::QuotaExceeded => ErrorKind::QuotaExceeded {
+            quota: "containers".into(),
+            hint_url: None,
+        },
+        Scenario::PermissionDenied => ErrorKind::PermissionDenied {
+            missing: vec!["docker:socket".into()],
+        },
+        Scenario::CapacityUnavailable => ErrorKind::CapacityUnavailable,
+    }
+}

@@ -158,6 +158,7 @@ pub async fn run_all(h: &dyn ProviderHarness) -> ConformanceReport {
             Err(CaseError::Skip(m)) => Outcome::Skip(m),
         };
         report.results.push(CaseResult { id, title, outcome });
+        h.between_runs();
     }
     report
 }
@@ -469,6 +470,7 @@ async fn prv_002(h: &dyn ProviderHarness) -> Case {
     run_sequence(h, &h.provider(), &probe).await?;
     let total = faults.calls();
     ensure!(total > 0, "the provider made no countable calls");
+    h.between_runs();
 
     for n in 1..=total {
         for mode in [FaultMode::CrashBefore, FaultMode::CrashAfter] {
@@ -501,6 +503,7 @@ async fn prv_002(h: &dyn ProviderHarness) -> Case {
                 got == want,
                 "after a fault at call {n} ({mode:?}) the stack has {got:?}, expected exactly {want:?}"
             );
+            h.between_runs();
         }
     }
     faults.reset();
