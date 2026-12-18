@@ -18,6 +18,8 @@ allow = [
   "Unicode-3.0",
   "Zlib",
   "CC0-1.0",
+  # Mozilla root certificate data (webpki-root-certs), permissive.
+  "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 unused-allowed-license = "allow"

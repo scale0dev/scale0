@@ -29,6 +29,8 @@ futures-util = "0.3.34"
 getrandom = "0.4.4"
 hex = "0.4.3"
 scale0-engine = { path = "crates/scale0-engine", version = "0.1.0" }
+scale0-proxy = { path = "crates/scale0-proxy", version = "0.1.0" }
+scale0-provider-docker = { path = "crates/scale0-provider-docker", version = "0.1.0" }
 scale0-provider-conformance = { path = "crates/scale0-provider-conformance", version = "0.1.0" }
 scale0-provider-sdk = { path = "crates/scale0-provider-sdk", version = "0.1.0" }
 scale0-spec = { path = "crates/scale0-spec", version = "0.1.0" }

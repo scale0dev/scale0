@@ -1,0 +1,34 @@
+[package]
+name = "scale0-agent"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "BUSL-1.1"
+description = "scale0 host agent: container lifecycle, health gating and the control channel (ENG-04)"
+
+[dependencies]
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+scale0-provider-docker = { workspace = true }
+scale0-provider-sdk = { workspace = true }
+scale0-proxy = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+getrandom = { workspace = true }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
+
+[dev-dependencies]
+scale0-engine = { workspace = true }
+scale0-spec = { workspace = true }
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+hyper = "1.13.1"
+hyper-util = "0.1.22"
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "time", "net", "io-util"] }
+
+[lints]
+workspace = true
