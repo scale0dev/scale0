@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fails when tracked files contain things that look like credentials.
+# Fails when tracked or untracked (non-ignored) files contain things that look like credentials.
 # Patterns: AWS access key ids, private key blocks, hard-coded secret assignments, 12-digit ARNs.
-set -euo pipefail
+set -uo pipefail
 cd "$(dirname "$0")/.."
 
 patterns=(
@@ -16,10 +16,14 @@ patterns=(
 
 status=0
 for p in "${patterns[@]}"; do
-  # config_tests.rs holds deliberately fake secrets that the validator must reject.
   # --untracked so a new file cannot slip through before its first commit.
-  if git grep -nEI --untracked -e "$p" -- . ':(exclude)scripts/secret-scan.sh' ':(exclude)Cargo.lock' ':(exclude)crates/scale0-spec/tests/config_tests.rs'; then
+  git grep -nEI --untracked -e "$p" -- . ':(exclude)scripts/secret-scan.sh' ':(exclude)Cargo.lock' ':(exclude)crates/scale0-spec/tests/config_tests.rs'
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
     echo "secret-scan: pattern matched: $p" >&2
+    status=1
+  elif [ "$rc" -ne 1 ]; then
+    echo "secret-scan: git grep failed (exit $rc)" >&2
     status=1
   fi
 done
