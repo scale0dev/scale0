@@ -1,122 +1,40 @@
 {
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "StackConfig",
-  "description": "Top-level `scale0.toml` configuration schema (Specs 01, 05, 09, 10).",
-  "type": "object",
-  "properties": {
-    "ai": {
-      "$ref": "#/$defs/AiConfig",
-      "default": {
-        "autonomous_mode": false,
-        "mcp": false,
-        "sandbox": false
-      }
-    },
-    "env": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/EnvEntry"
-      },
-      "default": {}
-    },
-    "environments": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/EnvironmentConfig"
-      },
-      "default": {}
-    },
-    "mode": {
-      "$ref": "#/$defs/StackMode",
-      "default": "eco"
-    },
-    "name": {
-      "type": "string"
-    },
-    "network": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/NetworkConfig"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
-    "provider": {
-      "type": "string"
-    },
-    "region": {
-      "type": "string",
-      "default": "us-east-1"
-    },
-    "regions": {
-      "type": "array",
-      "default": [],
-      "items": {
-        "type": "string"
-      }
-    },
-    "services": {
-      "type": "object",
-      "additionalProperties": {
-        "$ref": "#/$defs/ServiceConfig"
-      },
-      "default": {}
-    }
-  },
-  "additionalProperties": false,
-  "required": [
-    "name",
-    "provider"
-  ],
   "$defs": {
     "AiConfig": {
-      "type": "object",
+      "additionalProperties": false,
+      "description": "`[ai]`",
       "properties": {
         "autonomous_mode": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "type": "boolean"
         },
         "mcp": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "type": "boolean"
         },
         "sandbox": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "type": "boolean"
         }
       },
-      "additionalProperties": false
-    },
-    "DeployTrigger": {
-      "type": "string",
-      "enum": [
-        "auto",
-        "manual"
-      ]
+      "type": "object"
     },
     "EnvEntry": {
       "anyOf": [
         {
+          "description": "A non-secret literal.",
           "type": "string"
         },
         {
-          "type": "object",
-          "properties": {
-            "secret_ref": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "secret_ref"
-          ]
+          "$ref": "#/$defs/SecretEntry",
+          "description": "A reference such as `vault://prod/stripe-key`; resolved at runtime."
         }
-      ]
+      ],
+      "description": "An environment variable value: a plain string or a reference to a secret."
     },
     "EnvironmentConfig": {
-      "type": "object",
+      "additionalProperties": false,
+      "description": "`[environments.<name>]`",
       "properties": {
         "ai": {
           "anyOf": [
@@ -130,25 +48,24 @@
           "default": null
         },
         "auto_destroy": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "default": null
+          "default": false,
+          "description": "Destroy when the originating pull request closes.",
+          "type": "boolean"
         },
         "base_env": {
+          "default": null,
+          "description": "Environment to branch databases from (never `prod`).",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "branch": {
+          "default": null,
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "mode": {
           "anyOf": [
@@ -164,7 +81,7 @@
         "trigger": {
           "anyOf": [
             {
-              "$ref": "#/$defs/DeployTrigger"
+              "$ref": "#/$defs/Trigger"
             },
             {
               "type": "null"
@@ -173,20 +90,21 @@
           "default": null
         }
       },
-      "additionalProperties": false
+      "type": "object"
     },
     "GpuTier": {
-      "type": "string",
+      "description": "Portable GPU tiers.",
       "enum": [
         "t4",
         "l4",
         "a10g",
         "a100",
         "h100"
-      ]
+      ],
+      "type": "string"
     },
-    "MachinePreset": {
-      "type": "string",
+    "MachineSize": {
+      "description": "Portable machine presets (Spec 01 §2).",
       "enum": [
         "nano",
         "micro",
@@ -194,117 +112,159 @@
         "medium",
         "large",
         "xlarge"
-      ]
+      ],
+      "type": "string"
     },
     "NetworkConfig": {
-      "type": "object",
+      "additionalProperties": false,
+      "description": "`[network]`",
       "properties": {
-        "name": {
-          "type": "string"
-        },
-        "vpc_id": {
+        "existing": {
+          "default": null,
+          "description": "Provider-specific identifier of an existing network to adopt (never modified or deleted).",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
+        },
+        "name": {
+          "default": null,
+          "description": "Shared network name; stacks using the same name share a private network.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
-      "additionalProperties": false,
-      "required": [
-        "name"
-      ]
+      "type": "object"
     },
-    "QueueProvider": {
-      "type": "string",
-      "enum": [
-        "redis",
-        "nats",
-        "sqs"
-      ]
-    },
-    "RuntimeType": {
-      "type": "string",
-      "enum": [
-        "container",
-        "vm"
+    "QueueBackend": {
+      "description": "Message-queue implementation requested for a `queue` store.",
+      "oneOf": [
+        {
+          "enum": [
+            "redis",
+            "nats"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "native",
+          "description": "The provider's own managed queue service.",
+          "type": "string"
+        }
       ]
     },
     "ScalingConfig": {
-      "type": "object",
+      "additionalProperties": false,
+      "description": "`[services.<name>.scaling]`",
       "properties": {
         "idle_timeout": {
+          "default": null,
+          "description": "Sleep after this much inactivity, e.g. `10m`. Only meaningful when `min = 0`.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "max": {
-          "type": "integer",
+          "default": null,
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "min": {
-          "type": "integer",
+          "default": null,
           "format": "uint32",
-          "minimum": 0
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         }
       },
+      "type": "object"
+    },
+    "SecretEntry": {
       "additionalProperties": false,
+      "description": "`{ secret_ref = \"scheme://path\" }`",
+      "properties": {
+        "secret_ref": {
+          "type": "string"
+        }
+      },
       "required": [
-        "min",
-        "max"
-      ]
+        "secret_ref"
+      ],
+      "type": "object"
     },
     "ServiceConfig": {
-      "type": "object",
+      "additionalProperties": false,
+      "description": "`[services.<name>]`: a workload or a backing store.",
       "properties": {
         "branching": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "Postgres: copy-on-write branching for previews.",
+          "type": "boolean"
         },
         "bucket": {
+          "default": null,
+          "description": "Storage: bucket name.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "build": {
+          "default": null,
+          "description": "Build context directory (mutually exclusive with `image`).",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "command": {
+          "default": null,
+          "description": "Command override.",
+          "items": {
+            "type": "string"
+          },
           "type": [
             "array",
             "null"
-          ],
-          "default": null,
-          "items": {
-            "type": "string"
-          }
+          ]
         },
         "disable_default_domain": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "Skip the provider-assigned default domain.",
+          "type": "boolean"
         },
         "domains": {
-          "type": "array",
           "default": [],
+          "description": "Custom domains.",
           "items": {
             "type": "string"
-          }
+          },
+          "type": "array"
         },
         "enabled": {
+          "default": null,
+          "description": "Store: set `false` to declare the entry but not provision it.",
           "type": [
             "boolean",
             "null"
-          ],
-          "default": null
+          ]
+        },
+        "env": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EnvEntry"
+          },
+          "default": {},
+          "description": "Service-level environment variables.",
+          "type": "object"
         },
         "gpu": {
           "anyOf": [
@@ -315,51 +275,42 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "GPU tier."
         },
         "gpu_count": {
+          "default": null,
+          "description": "Number of GPUs (default 1 when `gpu` is set).",
+          "format": "uint32",
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint32",
-          "default": null,
-          "minimum": 0
-        },
-        "grace_period": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          ]
         },
         "healthcheck": {
+          "default": null,
+          "description": "HTTP health-check path.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
-        },
-        "idle_timeout": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "default": null
+          ]
         },
         "image": {
+          "default": null,
+          "description": "Prebuilt image reference (mutually exclusive with `build`).",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "instance": {
+          "default": null,
+          "description": "Exact provider machine type (overrides `size`/`gpu`).",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "kind": {
           "anyOf": [
@@ -370,53 +321,39 @@
               "type": "null"
             }
           ],
-          "default": null
-        },
-        "max": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
           "default": null,
-          "minimum": 0
-        },
-        "min": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint32",
-          "default": null,
-          "minimum": 0
+          "description": "What this entry is. Inferred from the name for `postgres`/`redis`/`queue`/`storage`,\notherwise `container`."
         },
         "port": {
+          "default": null,
+          "description": "Listening port.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
           "type": [
             "integer",
             "null"
-          ],
-          "format": "uint16",
-          "default": null,
-          "maximum": 65535,
-          "minimum": 0
+          ]
         },
         "provider": {
           "anyOf": [
             {
-              "$ref": "#/$defs/QueueProvider"
+              "$ref": "#/$defs/QueueBackend"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Queue: implementation."
         },
         "public": {
+          "default": null,
+          "description": "Whether the service is reachable from the public internet. Default `false`.",
           "type": [
             "boolean",
             "null"
-          ],
-          "default": null
+          ]
         },
         "scaling": {
           "anyOf": [
@@ -427,91 +364,109 @@
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Scaling bounds."
         },
         "schedule": {
+          "default": null,
+          "description": "Cron schedule (5-field) for `kind = \"cron\"`.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "shared": {
-          "type": "boolean",
-          "default": false
+          "default": false,
+          "description": "Store: share with other stacks on the same network.",
+          "type": "boolean"
         },
         "size": {
           "anyOf": [
             {
-              "$ref": "#/$defs/MachinePreset"
+              "$ref": "#/$defs/MachineSize"
             },
             {
               "type": "null"
             }
           ],
-          "default": null
+          "default": null,
+          "description": "Portable machine size."
         },
         "spot": {
-          "type": "boolean",
-          "default": false
-        },
-        "static_ip": {
-          "type": "boolean",
-          "default": false
+          "default": null,
+          "description": "Prefer discounted interruptible capacity.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "storage": {
+          "default": null,
+          "description": "Store: storage size, e.g. `20GB`.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
-        },
-        "type": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/RuntimeType"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+          ]
         },
         "version": {
+          "default": null,
+          "description": "Store: engine version.",
           "type": [
             "string",
             "null"
-          ],
-          "default": null
+          ]
         },
         "volumes": {
-          "type": "array",
           "default": [],
+          "description": "Persistent volumes.",
           "items": {
-            "$ref": "#/$defs/VolumeSpec"
-          }
+            "$ref": "#/$defs/VolumeConfig"
+          },
+          "type": "array"
         }
       },
-      "additionalProperties": false
+      "type": "object"
     },
     "ServiceKind": {
-      "type": "string",
+      "description": "What a `[services.*]` entry is.",
       "enum": [
-        "http",
+        "container",
+        "vm",
         "worker",
         "cron",
-        "store"
-      ]
+        "postgres",
+        "redis",
+        "queue",
+        "storage"
+      ],
+      "type": "string"
     },
     "StackMode": {
-      "type": "string",
-      "enum": [
-        "eco",
-        "prod"
+      "description": "Cost/availability posture of a stack environment.",
+      "oneOf": [
+        {
+          "const": "eco",
+          "description": "Low idle cost: packed hosts and scale-to-zero by default.",
+          "type": "string"
+        },
+        {
+          "const": "prod",
+          "description": "High availability: managed services, multi-zone where the provider supports it.",
+          "type": "string"
+        }
       ]
     },
-    "VolumeSpec": {
-      "type": "object",
+    "Trigger": {
+      "description": "When an environment deploys.",
+      "enum": [
+        "auto",
+        "manual"
+      ],
+      "type": "string"
+    },
+    "VolumeConfig": {
+      "additionalProperties": false,
+      "description": "A persistent volume.",
       "properties": {
         "mount": {
           "type": "string"
@@ -523,12 +478,92 @@
           "type": "string"
         }
       },
-      "additionalProperties": false,
       "required": [
         "name",
         "mount",
         "size"
-      ]
+      ],
+      "type": "object"
     }
-  }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Root of `scale0.toml`.",
+  "properties": {
+    "ai": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AiConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "AI tooling settings."
+    },
+    "env": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvEntry"
+      },
+      "default": {},
+      "description": "Stack-wide environment variables (never plaintext secrets).",
+      "type": "object"
+    },
+    "environments": {
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvironmentConfig"
+      },
+      "default": {},
+      "description": "Per-environment overrides, keyed by environment name.",
+      "type": "object"
+    },
+    "mode": {
+      "$ref": "#/$defs/StackMode",
+      "default": "eco",
+      "description": "Default mode for the stack."
+    },
+    "name": {
+      "description": "Stack name: lowercase alphanumerics and hyphens, 2-40 characters.",
+      "type": "string"
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Private network settings."
+    },
+    "provider": {
+      "description": "Provider id, e.g. `docker` or a cloud provider id.",
+      "type": "string"
+    },
+    "region": {
+      "default": null,
+      "description": "Provider region/location. Optional for local providers.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "services": {
+      "additionalProperties": {
+        "$ref": "#/$defs/ServiceConfig"
+      },
+      "default": {},
+      "description": "Services and backing stores, keyed by name.",
+      "type": "object"
+    }
+  },
+  "required": [
+    "name",
+    "provider"
+  ],
+  "title": "StackConfig",
+  "type": "object"
 }
