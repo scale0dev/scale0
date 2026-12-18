@@ -139,11 +139,8 @@ async fn publish_agent(
                         .body(packed.into())
                         .customize()
                         .config_override(
-                            aws_sdk_s3::config::Config::builder().timeout_config(
-                                aws_config::timeout::TimeoutConfig::builder()
-                                    .operation_attempt_timeout(Duration::from_secs(600))
-                                    .build(),
-                            ),
+                            aws_sdk_s3::config::Config::builder()
+                                .timeout_config(crate::connect::upload_timeouts()),
                         )
                         .send(),
                 )
@@ -382,6 +379,7 @@ pub async fn apply(
                 org_id: op.marker.org_id.as_str().to_string(),
                 stack_id: op.marker.stack_id.as_str().to_string(),
                 env: op.marker.env.clone(),
+                host_key: req.key.to_string(),
             };
             let ami = b
                 .gate

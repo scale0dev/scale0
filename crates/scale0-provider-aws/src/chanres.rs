@@ -346,6 +346,34 @@ async fn discover_where(
     let mut out = Vec::new();
     for id in list_hosts(b, op, bucket, &opts.channel_prefix).await? {
         let ch = channel(b, opts, id.clone())?;
+        // A mailbox whose host is gone still names its owner in the heartbeat: report it, so a
+        // sweep removes it (an orphaned mailbox is a leak even though S3 objects carry no tags).
+        if let Some(hb) = ch.heartbeat(op).await?
+            && !hb.host_key.is_empty()
+            && let Ok(key) = hb.host_key.parse::<ResourceKey>()
+        {
+            let marker = scale0_provider_sdk::OwnershipMarker {
+                managed_by: scale0_provider_sdk::MANAGED_BY.to_string(),
+                org_id: scale0_provider_sdk::OrgId::new(hb.org_id),
+                stack_id: scale0_provider_sdk::StackId::new(hb.stack_id),
+                env: hb.env,
+                resource_key: key.clone(),
+                shared_by: Vec::new(),
+            };
+            if select(&marker) {
+                out.push(Discovered {
+                    resource: ResourceRef {
+                        key,
+                        external_id: Some(id.clone()),
+                        adopted: false,
+                        provider_data: None,
+                    },
+                    marker,
+                    external_id: id.clone(),
+                    status: Status::Ready,
+                });
+            }
+        }
         for d in ch.list_desired(op).await? {
             if !select(&d.marker) || d.intent != Intent::Apply {
                 continue;

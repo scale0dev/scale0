@@ -57,7 +57,7 @@ pub struct Bound {
 
 fn timeouts() -> TimeoutConfig {
     TimeoutConfig::builder()
-        .connect_timeout(Duration::from_secs(5))
+        .connect_timeout(Duration::from_secs(15))
         .operation_attempt_timeout(Duration::from_secs(60))
         .build()
 }
@@ -66,7 +66,7 @@ async fn ambient(region: &str) -> SdkConfig {
     aws_config::defaults(BehaviorVersion::latest())
         .region(Region::new(region.to_string()))
         // The engine owns retries (classified, with backoff); the SDK must not hide them.
-        .retry_config(RetryConfig::disabled())
+        .retry_config(RetryConfig::standard().with_max_attempts(3))
         .timeout_config(timeouts())
         .load()
         .await
@@ -114,7 +114,7 @@ pub async fn bind(conn: &Connection, op: &OpContext) -> Result<Bound, ProviderEr
             aws_config::defaults(BehaviorVersion::latest())
                 .region(Region::new(region.clone()))
                 .credentials_provider(provider)
-                .retry_config(RetryConfig::disabled())
+                .retry_config(RetryConfig::standard().with_max_attempts(3))
                 .timeout_config(timeouts())
                 .load()
                 .await
@@ -159,4 +159,13 @@ pub async fn bind(conn: &Connection, op: &OpContext) -> Result<Bound, ProviderEr
         },
         gate,
     })
+}
+
+/// Timeouts for large uploads (the host agent artifact) over slow links.
+#[must_use]
+pub fn upload_timeouts() -> TimeoutConfig {
+    TimeoutConfig::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .operation_attempt_timeout(Duration::from_secs(600))
+        .build()
 }

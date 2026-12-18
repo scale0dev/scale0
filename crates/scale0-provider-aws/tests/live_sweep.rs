@@ -11,6 +11,6 @@ use scale0_provider_conformance::ProviderHarness;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "maintenance: sweeps leftovers of aborted live runs"]
 async fn sweep_leftover_test_tenants() {
-    let h = AwsLiveHarness::connect("sweep").await;
+    let h = AwsLiveHarness::connect("live").await;
     h.between_runs();
 }

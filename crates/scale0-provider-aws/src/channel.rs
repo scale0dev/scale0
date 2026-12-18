@@ -65,6 +65,25 @@ pub struct AnswerError {
 pub struct Heartbeat {
     pub at_ms: i64,
     pub agent_version: String,
+    /// Cumulative S3 requests this agent process has made (cost measurement, AWS-020).
+    #[serde(default)]
+    pub s3_puts: u64,
+    #[serde(default)]
+    pub s3_gets: u64,
+    #[serde(default)]
+    pub s3_lists: u64,
+    /// Agent start, unix ms.
+    #[serde(default)]
+    pub started_ms: i64,
+    /// Whose mailbox this is, so an orphaned mailbox can be reported and swept.
+    #[serde(default)]
+    pub org_id: String,
+    #[serde(default)]
+    pub stack_id: String,
+    #[serde(default)]
+    pub env: String,
+    #[serde(default)]
+    pub host_key: String,
 }
 
 /// Static facts the agent needs; written to `/etc/scale0/host.json` by user data.
@@ -77,6 +96,9 @@ pub struct HostConfig {
     pub org_id: String,
     pub stack_id: String,
     pub env: String,
+    /// The `Host` resource key this mailbox belongs to.
+    #[serde(default)]
+    pub host_key: String,
 }
 
 #[must_use]

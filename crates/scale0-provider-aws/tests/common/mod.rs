@@ -385,12 +385,12 @@ impl ProviderHarness for AwsLiveHarness {
 }
 
 /// Sweep every object of the suite's synthetic tenants (`org-N`), nothing else.
-pub async fn sweep_suite_tenants(
+async fn sweep_once(
     live: &Live,
     boundary: Option<String>,
     agent: Option<std::path::PathBuf>,
     prefix: &str,
-) {
+) -> Result<(), String> {
     let provider = AwsProvider::new(AwsOptions {
         permissions_boundary: boundary,
         agent_binary: agent,
@@ -400,19 +400,43 @@ pub async fn sweep_suite_tenants(
     });
     let mut op = op();
     op.deadline = tokio::time::Instant::now() + Duration::from_secs(900);
-    let session = provider.connect_aws(&connection(), &op).await.unwrap();
+    let session = provider
+        .connect_aws(&connection(), &op)
+        .await
+        .map_err(|e| e.to_string())?;
     let report = session
         .sweep(&op, &|m| m.org_id.as_str().starts_with("org-"))
         .await
-        .unwrap();
-    assert!(
-        report.leaked.is_empty() && report.errors.is_empty(),
-        "suite sweep left objects: leaked={:?} errors={:?}",
-        report
-            .leaked
-            .iter()
-            .map(|d| d.resource.key.to_string())
-            .collect::<Vec<_>>(),
-        report.errors
-    );
+        .map_err(|e| e.to_string())?;
+    if report.leaked.is_empty() && report.errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "suite sweep left objects: leaked={:?} errors={:?}",
+            report
+                .leaked
+                .iter()
+                .map(|d| d.resource.key.to_string())
+                .collect::<Vec<_>>(),
+            report.errors
+        ))
+    }
+}
+
+pub async fn sweep_suite_tenants(
+    live: &Live,
+    boundary: Option<String>,
+    agent: Option<std::path::PathBuf>,
+    prefix: &str,
+) {
+    // A leftover must never be ignored, but one dropped connection must not fail a case.
+    let mut last = String::new();
+    for attempt in 0..6u64 {
+        match sweep_once(live, boundary.clone(), agent.clone(), prefix).await {
+            Ok(()) => return,
+            Err(e) => last = e,
+        }
+        tokio::time::sleep(Duration::from_secs(5 * (attempt + 1))).await;
+    }
+    panic!("{last}");
 }

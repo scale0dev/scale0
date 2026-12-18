@@ -18,6 +18,7 @@ use scale0_provider_sdk::{
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -41,7 +42,16 @@ fn rank(kind: ResourceKind) -> u8 {
 }
 
 /// The agent. Build with [`HostAgent::start`], drive with [`HostAgent::run`].
+#[derive(Default)]
+struct Counters {
+    puts: AtomicU64,
+    gets: AtomicU64,
+    lists: AtomicU64,
+}
+
 pub struct HostAgent {
+    counters: Counters,
+    started_ms: i64,
     cfg: HostConfig,
     s3: Client,
     session: Box<dyn Session>,
@@ -82,6 +92,8 @@ impl HostAgent {
             )
             .await?;
         Ok(Self {
+            counters: Counters::default(),
+            started_ms: now_ms(),
             cfg,
             s3,
             session,
@@ -136,6 +148,14 @@ impl HostAgent {
         let body = serde_json::to_vec(&crate::channel::Heartbeat {
             at_ms: now_ms(),
             agent_version: env!("CARGO_PKG_VERSION").to_string(),
+            s3_puts: self.counters.puts.load(Ordering::Relaxed),
+            s3_gets: self.counters.gets.load(Ordering::Relaxed),
+            s3_lists: self.counters.lists.load(Ordering::Relaxed),
+            started_ms: self.started_ms,
+            org_id: self.cfg.org_id.clone(),
+            stack_id: self.cfg.stack_id.clone(),
+            env: self.cfg.env.clone(),
+            host_key: self.cfg.host_key.clone(),
         })
         .map_err(|e| ProviderError::internal(e.to_string()))?;
         self.put(&heartbeat_key(&self.cfg.prefix, &self.cfg.host_id), body)
@@ -143,6 +163,7 @@ impl HostAgent {
     }
 
     async fn put(&self, key: &str, body: Vec<u8>) -> Result<(), ProviderError> {
+        self.counters.puts.fetch_add(1, Ordering::Relaxed);
         self.s3
             .put_object()
             .bucket(&self.cfg.bucket)
@@ -156,6 +177,7 @@ impl HostAgent {
     }
 
     async fn get(&self, key: &str) -> Result<Vec<u8>, ProviderError> {
+        self.counters.gets.fetch_add(1, Ordering::Relaxed);
         let o = self
             .s3
             .get_object()
@@ -177,6 +199,7 @@ impl HostAgent {
         let mut pending: Vec<(String, Desired, String)> = Vec::new();
         let mut token: Option<String> = None;
         loop {
+            self.counters.lists.fetch_add(1, Ordering::Relaxed);
             let page = self
                 .s3
                 .list_objects_v2()

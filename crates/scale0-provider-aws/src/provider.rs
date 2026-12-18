@@ -189,7 +189,7 @@ impl AwsSession {
     ) -> Result<Vec<Discovered>, ProviderError> {
         let mut found = Box::pin(discover::discover_all(&self.bound, op)).await?;
         found.extend(Box::pin(chanres::discover_all(&self.bound, op, &self.opts)).await?);
-        Ok(found)
+        Ok(dedupe(found))
     }
 
     /// The call gate, for fault injection in live tests.
@@ -197,6 +197,22 @@ impl AwsSession {
     pub fn gate(&self) -> &Arc<crate::gate::Gate> {
         &self.bound.gate
     }
+}
+
+/// One entry per tenant resource, whichever channel found it first.
+fn dedupe(found: Vec<Discovered>) -> Vec<Discovered> {
+    let mut seen = std::collections::BTreeSet::new();
+    found
+        .into_iter()
+        .filter(|d| {
+            seen.insert((
+                d.marker.org_id.as_str().to_string(),
+                d.marker.stack_id.as_str().to_string(),
+                d.marker.env.clone(),
+                d.resource.key.clone(),
+            ))
+        })
+        .collect()
 }
 
 fn unsupported(kind: ResourceKind) -> ProviderError {
@@ -359,7 +375,7 @@ impl Session for AwsSession {
     ) -> Result<Vec<Discovered>, ProviderError> {
         let mut found = Box::pin(discover::discover(&self.bound, op, scope)).await?;
         found.extend(Box::pin(chanres::discover(&self.bound, op, &self.opts, scope)).await?);
-        Ok(found)
+        Ok(dedupe(found))
     }
 
     async fn lifecycle(
