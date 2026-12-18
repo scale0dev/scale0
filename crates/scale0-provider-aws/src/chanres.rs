@@ -68,6 +68,9 @@ fn host_of(op: &OpContext, req: &ApplyRequest) -> Result<String, ProviderError> 
 
 /// Adds the host id to `provider_data` so later calls find the mailbox from the key alone.
 fn wrap(mut o: Observed, host_id: &str) -> Observed {
+    // The host-side object id is an implementation detail of the on-host runtime; the provider
+    // identifies a channel resource by its key, exactly as `discover` does (PRV-005).
+    o.external_id = o.key.to_string();
     let inner = o.provider_data.value.clone();
     o.provider_data.value = serde_json::json!({ "host_id": host_id, "inner": inner });
     o
