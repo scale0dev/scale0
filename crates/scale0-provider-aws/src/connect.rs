@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: BUSL-1.1
+//! Credential binding (AWS-001, AWS-002). This is the ONLY module that may read the ambient AWS
+//! environment (profile, env vars, instance metadata). A source-scan test enforces it.
+
+use crate::gate::Gate;
+use aws_config::retry::RetryConfig;
+use aws_config::timeout::TimeoutConfig;
+use aws_config::{BehaviorVersion, Region, SdkConfig};
+use scale0_provider_sdk::{AuthSpec, Connection, ErrorKind, OpContext, ProviderError};
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Every service client of one session, built from one bound configuration.
+#[derive(Clone)]
+pub struct Clients {
+    pub ec2: aws_sdk_ec2::Client,
+    pub s3: aws_sdk_s3::Client,
+    pub iam: aws_sdk_iam::Client,
+    pub ecr: aws_sdk_ecr::Client,
+    pub sts: aws_sdk_sts::Client,
+    pub ssm: aws_sdk_ssm::Client,
+    pub tagging: aws_sdk_resourcegroupstagging::Client,
+    pub quotas: aws_sdk_servicequotas::Client,
+    pub region: String,
+}
+
+impl Clients {
+    #[must_use]
+    pub fn new(cfg: &SdkConfig, region: &str) -> Self {
+        Self {
+            ec2: aws_sdk_ec2::Client::new(cfg),
+            s3: aws_sdk_s3::Client::new(cfg),
+            iam: aws_sdk_iam::Client::new(cfg),
+            ecr: aws_sdk_ecr::Client::new(cfg),
+            sts: aws_sdk_sts::Client::new(cfg),
+            ssm: aws_sdk_ssm::Client::new(cfg),
+            tagging: aws_sdk_resourcegroupstagging::Client::new(cfg),
+            quotas: aws_sdk_servicequotas::Client::new(cfg),
+            region: region.to_string(),
+        }
+    }
+}
+
+/// Who the session is, as AWS reports it.
+#[derive(Debug, Clone)]
+pub struct Identity {
+    pub account: String,
+    pub arn: String,
+}
+
+/// A bound session: credentials resolved inside `connect`, never again from the environment.
+pub struct Bound {
+    pub clients: Clients,
+    pub identity: Identity,
+    pub gate: Arc<Gate>,
+}
+
+fn timeouts() -> TimeoutConfig {
+    TimeoutConfig::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .operation_attempt_timeout(Duration::from_secs(60))
+        .build()
+}
+
+async fn ambient(region: &str) -> SdkConfig {
+    aws_config::defaults(BehaviorVersion::latest())
+        .region(Region::new(region.to_string()))
+        // The engine owns retries (classified, with backoff); the SDK must not hide them.
+        .retry_config(RetryConfig::disabled())
+        .timeout_config(timeouts())
+        .load()
+        .await
+}
+
+/// The ambient credential chain for the on-host agent (instance profile). Only the host agent
+/// binary calls this.
+pub async fn ambient_for_agent(region: &str) -> SdkConfig {
+    ambient(region).await
+}
+
+fn auth_error(what: &str, detail: &str) -> ProviderError {
+    ProviderError::new(ErrorKind::Unauthenticated, format!("{what}: {detail}"))
+}
+
+/// Build the configuration for `conn` and prove it works with `sts:GetCallerIdentity`.
+///
+/// # Errors
+/// `Unauthenticated` for hosted+ambient, missing or rejected credentials, or an unsupported
+/// auth kind; `PermissionDenied` when the role cannot be assumed.
+pub async fn bind(conn: &Connection, op: &OpContext) -> Result<Bound, ProviderError> {
+    let region = conn.region.clone();
+    let cfg = match &conn.auth {
+        AuthSpec::Ambient => {
+            if conn.hosted {
+                return Err(auth_error(
+                    "connect",
+                    "ambient credentials are not allowed in hosted mode",
+                ));
+            }
+            ambient(&region).await
+        }
+        AuthSpec::AssumeRole { role, external_id } => {
+            let base = ambient(&region).await;
+            let provider = aws_config::sts::AssumeRoleProvider::builder(role.clone())
+                .external_id(external_id.clone())
+                .session_name(format!(
+                    "scale0-{}",
+                    &op.trace.op_id.chars().take(24).collect::<String>()
+                ))
+                .region(Region::new(region.clone()))
+                .configure(&base)
+                .build()
+                .await;
+            aws_config::defaults(BehaviorVersion::latest())
+                .region(Region::new(region.clone()))
+                .credentials_provider(provider)
+                .retry_config(RetryConfig::disabled())
+                .timeout_config(timeouts())
+                .load()
+                .await
+        }
+        _ => {
+            return Err(ProviderError::new(
+                ErrorKind::Unsupported,
+                "the aws provider supports ambient credentials and assume-role with an external id",
+            ));
+        }
+    };
+    let clients = Clients::new(&cfg, &region);
+    let gate = Gate::new();
+    let who = gate
+        .read(
+            op,
+            "sts:GetCallerIdentity",
+            clients.sts.get_caller_identity().send(),
+        )
+        .await?;
+    Ok(Bound {
+        clients,
+        identity: Identity {
+            account: who.account().unwrap_or_default().to_string(),
+            arn: who.arn().unwrap_or_default().to_string(),
+        },
+        gate,
+    })
+}

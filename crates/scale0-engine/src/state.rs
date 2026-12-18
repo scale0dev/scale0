@@ -156,6 +156,13 @@ impl fmt::Display for LockHolder {
 pub trait LockGuard: Send + Sync {
     /// Who holds it.
     fn holder(&self) -> &LockHolder;
+
+    /// Test support: behave as a process that died while holding the lock (no release, no
+    /// renewal). Backends with background renewal must stop it here.
+    #[doc(hidden)]
+    fn simulate_crash(self: Box<Self>) {
+        std::mem::forget(self);
+    }
 }
 
 /// Persistence port for stack state. Implementations must provide compare-and-swap and a lock.

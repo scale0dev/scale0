@@ -3,6 +3,7 @@
 //!
 //! Cloud-agnostic by construction: it only knows `scale0-provider-sdk` vocabulary.
 
+pub mod backend_suite;
 pub mod backends;
 pub mod contexts;
 pub mod engine;

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
+use scale0_engine::backend_suite::{self, SuiteOptions};
 use scale0_engine::{
     LocalFileBackend, LockHolder, MemoryBackend, StackState, StateBackend, StateError, StateId,
 };
 use scale0_provider_sdk::{OrgId, ProviderId, StackId};
-use std::time::Duration;
+use std::sync::Arc;
 use time::OffsetDateTime;
 
 fn st() -> StackState {
@@ -18,65 +19,23 @@ fn st() -> StackState {
     )
 }
 
-fn holder(op: &str) -> LockHolder {
-    LockHolder {
-        op_id: op.into(),
-        operation: "up".into(),
-        pid: std::process::id(),
-        acquired_at: OffsetDateTime::now_utc(),
-    }
-}
-
-async fn contract(b: &dyn StateBackend) {
+async fn contract(b: Arc<dyn StateBackend>) {
     let id = StateId::new("acme/api:prod");
     assert_eq!(id.as_str(), "acme_api_prod");
-    assert!(b.load(&id).await.unwrap().is_none());
-
-    // ENG-S-CAS: first save needs expected 0, stale writers lose.
-    let s1 = b.save(&id, &st(), 0).await.unwrap();
-    assert_eq!(s1, 1);
-    let loaded = b.load(&id).await.unwrap().unwrap();
-    assert_eq!(loaded.serial, 1);
-    let err = b.save(&id, &st(), 0).await.unwrap_err();
-    assert!(matches!(
-        err,
-        StateError::Conflict {
-            expected: 0,
-            found: 1
-        }
-    ));
-    assert_eq!(b.save(&id, &loaded, 1).await.unwrap(), 2);
-
-    // Lock is exclusive and released on drop.
-    let g = b
-        .lock(&id, &holder("a"), Duration::from_secs(30))
-        .await
-        .unwrap();
-    assert_eq!(g.holder().op_id, "a");
-    let busy = b
-        .lock(&id, &holder("b"), Duration::from_secs(30))
-        .await
-        .err()
-        .unwrap();
-    match busy {
-        StateError::Locked(h) => assert_eq!(h.op_id, "a"),
-        other => panic!("expected Locked, got {other:?}"),
-    }
-    drop(g);
-    b.lock(&id, &holder("c"), Duration::from_secs(30))
+    backend_suite::run(b, "contract", SuiteOptions::default())
         .await
         .unwrap();
 }
 
 #[tokio::test]
 async fn memory_backend_honors_the_contract() {
-    contract(&MemoryBackend::new()).await;
+    contract(Arc::new(MemoryBackend::new())).await;
 }
 
 #[tokio::test]
 async fn local_backend_honors_the_contract() {
     let dir = tempfile::tempdir().unwrap();
-    contract(&LocalFileBackend::new(dir.path())).await;
+    contract(Arc::new(LocalFileBackend::new(dir.path()))).await;
 }
 
 #[tokio::test]
