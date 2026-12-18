@@ -1,0 +1,534 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "StackConfig",
+  "description": "Top-level `scale0.toml` configuration schema (Specs 01, 05, 09, 10).",
+  "type": "object",
+  "properties": {
+    "ai": {
+      "$ref": "#/$defs/AiConfig",
+      "default": {
+        "autonomous_mode": false,
+        "mcp": false,
+        "sandbox": false
+      }
+    },
+    "env": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvEntry"
+      },
+      "default": {}
+    },
+    "environments": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/EnvironmentConfig"
+      },
+      "default": {}
+    },
+    "mode": {
+      "$ref": "#/$defs/StackMode",
+      "default": "eco"
+    },
+    "name": {
+      "type": "string"
+    },
+    "network": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NetworkConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "provider": {
+      "type": "string"
+    },
+    "region": {
+      "type": "string",
+      "default": "us-east-1"
+    },
+    "regions": {
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "services": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ServiceConfig"
+      },
+      "default": {}
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "provider"
+  ],
+  "$defs": {
+    "AiConfig": {
+      "type": "object",
+      "properties": {
+        "autonomous_mode": {
+          "type": "boolean",
+          "default": false
+        },
+        "mcp": {
+          "type": "boolean",
+          "default": false
+        },
+        "sandbox": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "DeployTrigger": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "manual"
+      ]
+    },
+    "EnvEntry": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "secret_ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "secret_ref"
+          ]
+        }
+      ]
+    },
+    "EnvironmentConfig": {
+      "type": "object",
+      "properties": {
+        "ai": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AiConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "auto_destroy": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "base_env": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StackMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trigger": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeployTrigger"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "GpuTier": {
+      "type": "string",
+      "enum": [
+        "t4",
+        "l4",
+        "a10g",
+        "a100",
+        "h100"
+      ]
+    },
+    "MachinePreset": {
+      "type": "string",
+      "enum": [
+        "nano",
+        "micro",
+        "small",
+        "medium",
+        "large",
+        "xlarge"
+      ]
+    },
+    "NetworkConfig": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "vpc_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ]
+    },
+    "QueueProvider": {
+      "type": "string",
+      "enum": [
+        "redis",
+        "nats",
+        "sqs"
+      ]
+    },
+    "RuntimeType": {
+      "type": "string",
+      "enum": [
+        "container",
+        "vm"
+      ]
+    },
+    "ScalingConfig": {
+      "type": "object",
+      "properties": {
+        "idle_timeout": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "max": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "min": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ]
+    },
+    "ServiceConfig": {
+      "type": "object",
+      "properties": {
+        "branching": {
+          "type": "boolean",
+          "default": false
+        },
+        "bucket": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "build": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "command": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "default": null,
+          "items": {
+            "type": "string"
+          }
+        },
+        "disable_default_domain": {
+          "type": "boolean",
+          "default": false
+        },
+        "domains": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "gpu": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GpuTier"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "gpu_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "grace_period": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "healthcheck": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "idle_timeout": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "instance": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ServiceKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "max": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "min": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "default": null,
+          "minimum": 0
+        },
+        "port": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "default": null,
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QueueProvider"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "public": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "scaling": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScalingConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "schedule": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "shared": {
+          "type": "boolean",
+          "default": false
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MachinePreset"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "spot": {
+          "type": "boolean",
+          "default": false
+        },
+        "static_ip": {
+          "type": "boolean",
+          "default": false
+        },
+        "storage": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RuntimeType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "volumes": {
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/VolumeSpec"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ServiceKind": {
+      "type": "string",
+      "enum": [
+        "http",
+        "worker",
+        "cron",
+        "store"
+      ]
+    },
+    "StackMode": {
+      "type": "string",
+      "enum": [
+        "eco",
+        "prod"
+      ]
+    },
+    "VolumeSpec": {
+      "type": "object",
+      "properties": {
+        "mount": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "mount",
+        "size"
+      ]
+    }
+  }
+}
