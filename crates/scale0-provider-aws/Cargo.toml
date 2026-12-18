@@ -23,18 +23,23 @@ aws-sdk-ssm = "1.143.0"
 aws-sdk-sts = "1.134.0"
 aws-smithy-runtime-api = "1.23.0"
 aws-smithy-types = "1.10.0"
+base64 = "0.23.1"
+flate2 = "1.1.11"
 futures-util.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+scale0-agent.workspace = true
 scale0-engine.workspace = true
+scale0-provider-docker.workspace = true
 scale0-provider-sdk.workspace = true
+scale0-proxy.workspace = true
 scale0-spec.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 time.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs", "signal", "net"] }
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
@@ -42,6 +47,6 @@ uuid.workspace = true
 [dev-dependencies]
 scale0-provider-conformance.workspace = true
 tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs", "signal", "net"] }
 tokio-util.workspace = true
 uuid.workspace = true

@@ -45,7 +45,10 @@ async fn network_and_registry_converge_and_leave_nothing() {
     };
     // start clean (a previous aborted run)
     for (k, _) in ops.iter().rev() {
-        session.delete(&ResourceRef::from_key(k.clone()), &op).await.unwrap();
+        session
+            .delete(&ResourceRef::from_key(k.clone()), &op)
+            .await
+            .unwrap();
     }
     let mut observed = Vec::new();
     for (k, spec) in &ops {
@@ -75,9 +78,15 @@ async fn network_and_registry_converge_and_leave_nothing() {
         assert_eq!(again.spec_hash, "hash-1");
     }
     for (k, _) in ops.iter().rev() {
-        session.delete(&ResourceRef::from_key(k.clone()), &op).await.unwrap();
+        session
+            .delete(&ResourceRef::from_key(k.clone()), &op)
+            .await
+            .unwrap();
         // delete is idempotent
-        session.delete(&ResourceRef::from_key(k.clone()), &op).await.unwrap();
+        session
+            .delete(&ResourceRef::from_key(k.clone()), &op)
+            .await
+            .unwrap();
     }
     let left = session.discover(&scope, &op).await.unwrap();
     assert!(left.is_empty(), "leaked: {left:?}");

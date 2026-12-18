@@ -25,13 +25,14 @@ pub enum Fault {
 }
 
 /// Consulted before every call.
-pub type FaultHook = Arc<dyn Fn() -> Fault + Send + Sync>;
+/// Decides the fault for one SDK call; the argument says whether the call mutates the cloud.
+pub type FaultHook = Arc<dyn Fn(bool) -> Fault + Send + Sync>;
 
 /// Shared by all clients of a session.
 #[derive(Default)]
 pub struct Gate {
     hook: Mutex<Option<FaultHook>>,
-    latency: Mutex<Duration>,
+    latency: Mutex<Arc<std::sync::atomic::AtomicU64>>,
     mutations: AtomicU64,
     calls: AtomicU64,
 }
@@ -47,7 +48,16 @@ impl Gate {
     }
 
     pub fn set_latency(&self, latency: Duration) {
-        *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = latency;
+        let us = u64::try_from(latency.as_micros()).unwrap_or(u64::MAX);
+        self.latency
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .store(us, Ordering::SeqCst);
+    }
+
+    /// Shares a latency cell so a test harness can change latency after connect.
+    pub fn share_latency(&self, cell: Arc<std::sync::atomic::AtomicU64>) {
+        *self.latency.lock().unwrap_or_else(PoisonError::into_inner) = cell;
     }
 
     /// State-changing calls that were actually sent.
@@ -71,13 +81,18 @@ impl Gate {
     ) -> Result<T, ProviderError> {
         op.check()?;
         self.calls.fetch_add(1, Ordering::SeqCst);
-        let latency = *self.latency.lock().unwrap_or_else(PoisonError::into_inner);
+        let latency = Duration::from_micros(
+            self.latency
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .load(Ordering::SeqCst),
+        );
         let hook = self
             .hook
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
-        let fault = hook.map_or(Fault::Proceed, |h| h());
+        let fault = hook.map_or(Fault::Proceed, |h| h(write));
         let call = async {
             if !latency.is_zero() {
                 tokio::time::sleep(latency).await;

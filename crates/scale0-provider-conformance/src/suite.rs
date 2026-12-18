@@ -472,7 +472,7 @@ async fn prv_002(h: &dyn ProviderHarness) -> Case {
     ensure!(total > 0, "the provider made no countable calls");
     h.between_runs();
 
-    for n in 1..=total {
+    for n in h.crash_points(total) {
         for mode in [FaultMode::CrashBefore, FaultMode::CrashAfter] {
             let t = Tenant::new();
             faults.arm(FaultPlan {

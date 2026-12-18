@@ -3,15 +3,16 @@
 
 use crate::common::{PROVIDER_DATA_VERSION, Scope};
 use crate::connect::{Bound, bind};
-use crate::{discover, network, registry};
+use crate::{chanres, discover, host, network, registry};
 use async_trait::async_trait;
 use scale0_provider_sdk::{
     API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Branching, Capabilities,
     ColdStartClass, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope, ErrorKind,
     IngressSupport, Lifecycle, NetworkSupport, Observed, OpContext, OwnershipMode, PreflightCheck,
     PreflightReport, PreflightRequest, Provider, ProviderError, ProviderId, ResourceKind,
-    ResourceRef, ResourceSpec, ScaleToZero, Session,
+    ResourceRef, ResourceSpec, ScaleToZero, Session, StoreSupport,
 };
+use scale0_spec::{ComputeModel, StoreKind};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -20,10 +21,14 @@ pub const AWS_PROVIDER_ID: &str = "aws";
 /// Static configuration of the provider (not credentials).
 #[derive(Clone, Default)]
 pub struct AwsOptions {
+    /// Permissions boundary attached to every role created (required by hardened accounts).
+    pub permissions_boundary: Option<String>,
+    /// Linux x86_64 host agent binary uploaded (content-addressed) to the channel bucket.
+    pub agent_binary: Option<std::path::PathBuf>,
     /// Test seam: decides a fault for every SDK call (live conformance only).
     pub fault_hook: Option<crate::gate::FaultHook>,
     /// Test seam: simulated latency added to every SDK call.
-    pub latency: std::time::Duration,
+    pub latency_us: Arc<std::sync::atomic::AtomicU64>,
     /// Bucket carrying the host channel (ENG-03 AWS §6).
     pub channel_bucket: Option<String>,
     /// Key prefix inside the channel bucket.
@@ -40,13 +45,50 @@ pub fn capabilities() -> Capabilities {
             .map(String::from)
             .collect(),
     );
+    immutable.insert(
+        ResourceKind::Host,
+        [
+            "size",
+            "instance",
+            "disk_mb",
+            "spot",
+            "gpu",
+            "gpu_count",
+            "network",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+    );
+    immutable.insert(
+        ResourceKind::Volume,
+        ["name", "size_mb", "attach_to"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+    );
+    immutable.insert(
+        ResourceKind::Store,
+        ["kind"].into_iter().map(String::from).collect(),
+    );
+    let mut stores = BTreeMap::new();
+    stores.insert(StoreKind::Postgres, StoreSupport::SelfHostedOnHost);
+    stores.insert(StoreKind::Redis, StoreSupport::SelfHostedOnHost);
     let mut ownership = BTreeMap::new();
-    for k in [ResourceKind::Network, ResourceKind::Registry] {
+    for k in [
+        ResourceKind::Network,
+        ResourceKind::Registry,
+        ResourceKind::Host,
+        ResourceKind::Workload,
+        ResourceKind::Store,
+        ResourceKind::Volume,
+        ResourceKind::Ingress,
+    ] {
         ownership.insert(k, OwnershipMode::Tags);
     }
     Capabilities {
-        compute_models: std::collections::BTreeSet::new(),
-        stores: BTreeMap::new(),
+        compute_models: [ComputeModel::HostAgent].into(),
+        stores,
         gpu: None,
         spot: false,
         network: NetworkSupport {
@@ -55,11 +97,11 @@ pub fn capabilities() -> Capabilities {
             adopt_existing: false,
             multi_zone: true,
         },
-        ingress: IngressSupport::None,
-        volumes: false,
+        ingress: IngressSupport::HostProxy,
+        volumes: true,
         registry: true,
-        scale_to_zero: ScaleToZero::None,
-        cold_start: ColdStartClass::Minutes,
+        scale_to_zero: ScaleToZero::ContainerLevel,
+        cold_start: ColdStartClass::Seconds,
         ownership,
         db_branching: Branching::None,
         regions: None,
@@ -75,6 +117,28 @@ pub struct AwsProvider {
 }
 
 impl AwsProvider {
+    /// Like [`Provider::connect`] but returns the concrete session (sweeps, leak reports).
+    pub async fn connect_aws(
+        &self,
+        conn: &Connection,
+        op: &OpContext,
+    ) -> Result<AwsSession, ProviderError> {
+        if conn.provider.as_str() != AWS_PROVIDER_ID {
+            return Err(ProviderError::new(
+                ErrorKind::InvalidSpec,
+                "connection is not for the aws provider",
+            ));
+        }
+        let bound = bind(conn, op).await?;
+        bound.gate.set_fault_hook(self.opts.fault_hook.clone());
+        bound.gate.share_latency(self.opts.latency_us.clone());
+        Ok(AwsSession {
+            bound,
+            caps: self.caps.clone(),
+            opts: self.opts.clone(),
+        })
+    }
+
     #[must_use]
     pub fn new(opts: AwsOptions) -> Self {
         Self {
@@ -107,31 +171,27 @@ impl Provider for AwsProvider {
         conn: &Connection,
         op: &OpContext,
     ) -> Result<Box<dyn Session>, ProviderError> {
-        if conn.provider.as_str() != AWS_PROVIDER_ID {
-            return Err(ProviderError::new(
-                ErrorKind::InvalidSpec,
-                "connection is not for the aws provider",
-            ));
-        }
-        let bound = bind(conn, op).await?;
-        bound.gate.set_fault_hook(self.opts.fault_hook.clone());
-        bound.gate.set_latency(self.opts.latency);
-        Ok(Box::new(AwsSession {
-            bound,
-            caps: self.caps.clone(),
-            opts: self.opts.clone(),
-        }))
+        Ok(Box::new(self.connect_aws(conn, op).await?))
     }
 }
 
 pub struct AwsSession {
     bound: Bound,
     caps: Arc<Capabilities>,
-    #[allow(dead_code)]
     opts: Arc<AwsOptions>,
 }
 
 impl AwsSession {
+    /// All scale0-managed objects of the account and region, in every channel.
+    pub async fn discover_everything(
+        &self,
+        op: &OpContext,
+    ) -> Result<Vec<Discovered>, ProviderError> {
+        let mut found = Box::pin(discover::discover_all(&self.bound, op)).await?;
+        found.extend(Box::pin(chanres::discover_all(&self.bound, op, &self.opts)).await?);
+        Ok(found)
+    }
+
     /// The call gate, for fault injection in live tests.
     #[must_use]
     pub fn gate(&self) -> &Arc<crate::gate::Gate> {
@@ -220,6 +280,20 @@ impl Session for AwsSession {
             ResourceKind::Registry => {
                 registry::observe(b, op, &resource.key, resource.key.name()).await
             }
+            ResourceKind::Host => {
+                host::observe(
+                    b,
+                    op,
+                    &self.opts,
+                    &Scope::of(&op.marker, &resource.key),
+                    &resource.key,
+                )
+                .await
+            }
+            ResourceKind::Workload
+            | ResourceKind::Store
+            | ResourceKind::Volume
+            | ResourceKind::Ingress => chanres::observe(b, op, &self.opts, resource).await,
             other => Err(unsupported(other)),
         }
     }
@@ -237,6 +311,11 @@ impl Session for AwsSession {
         let r = match &req.spec {
             ResourceSpec::Network(n) => Box::pin(network::apply(b, op, &scope, req, n)).await,
             ResourceSpec::Registry(r) => Box::pin(registry::apply(b, op, req, r)).await,
+            ResourceSpec::Host(h) => Box::pin(host::apply(b, op, &self.opts, &scope, req, h)).await,
+            ResourceSpec::Workload(_)
+            | ResourceSpec::Store(_)
+            | ResourceSpec::Volume(_)
+            | ResourceSpec::Ingress(_) => Box::pin(chanres::apply(b, op, &self.opts, req)).await,
             other => Err(unsupported(other.kind())),
         };
         r.map_err(|e| e.for_resource(&req.key))
@@ -246,9 +325,28 @@ impl Session for AwsSession {
         let b = &self.bound;
         let r = match resource.key.kind() {
             ResourceKind::Network => {
-                Box::pin(network::delete(b, op, &Scope::of(&op.marker, &resource.key))).await
+                Box::pin(network::delete(
+                    b,
+                    op,
+                    &Scope::of(&op.marker, &resource.key),
+                ))
+                .await
             }
             ResourceKind::Registry => registry::delete(b, op, resource.key.name()).await,
+            ResourceKind::Host => {
+                Box::pin(host::delete(
+                    b,
+                    op,
+                    &self.opts,
+                    &Scope::of(&op.marker, &resource.key),
+                    &resource.key,
+                ))
+                .await
+            }
+            ResourceKind::Workload
+            | ResourceKind::Store
+            | ResourceKind::Volume
+            | ResourceKind::Ingress => Box::pin(chanres::delete(b, op, &self.opts, resource)).await,
             other => Err(unsupported(other)),
         };
         r.map_err(|e| e.for_resource(&resource.key))
@@ -259,16 +357,31 @@ impl Session for AwsSession {
         scope: &DiscoveryScope,
         op: &OpContext,
     ) -> Result<Vec<Discovered>, ProviderError> {
-        Box::pin(discover::discover(&self.bound, op, scope)).await
+        let mut found = Box::pin(discover::discover(&self.bound, op, scope)).await?;
+        found.extend(Box::pin(chanres::discover(&self.bound, op, &self.opts, scope)).await?);
+        Ok(found)
     }
 
     async fn lifecycle(
         &self,
         resource: &ResourceRef,
-        _action: Lifecycle,
-        _op: &OpContext,
+        action: Lifecycle,
+        op: &OpContext,
     ) -> Result<Observed, ProviderError> {
-        Err(unsupported(resource.key.kind()))
+        match resource.key.kind() {
+            ResourceKind::Host => {
+                host::lifecycle(
+                    &self.bound,
+                    op,
+                    &self.opts,
+                    &Scope::of(&op.marker, &resource.key),
+                    &resource.key,
+                    action,
+                )
+                .await
+            }
+            other => Err(unsupported(other)),
+        }
     }
 
     async fn estimate_cost(

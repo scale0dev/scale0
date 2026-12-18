@@ -42,7 +42,11 @@ async fn tags_of(
         .read(
             op,
             "ecr:ListTagsForResource",
-            b.clients.ecr.list_tags_for_resource().resource_arn(arn).send(),
+            b.clients
+                .ecr
+                .list_tags_for_resource()
+                .resource_arn(arn)
+                .send(),
         )
         .await?;
     Ok(out
@@ -160,7 +164,9 @@ pub async fn apply(
                         .repository_name(&name)
                         .image_tag_mutability(ImageTagMutability::Mutable)
                         .image_scanning_configuration(
-                            ImageScanningConfiguration::builder().scan_on_push(true).build(),
+                            ImageScanningConfiguration::builder()
+                                .scan_on_push(true)
+                                .build(),
                         )
                         .set_tags(Some(tags))
                         .send(),

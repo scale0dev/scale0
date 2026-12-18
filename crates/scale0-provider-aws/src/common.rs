@@ -20,7 +20,8 @@ pub const PROVIDER_DATA_VERSION: u32 = 1;
 /// Which objects belong to which scale0 resource.
 #[derive(Debug, Clone, Default)]
 pub struct Scope {
-    pub org: String,
+    /// `None` selects every scale0-managed object (sweeps and leak reports only).
+    pub org: Option<String>,
     pub stack: Option<String>,
     pub env: Option<String>,
     pub key: Option<String>,
@@ -30,7 +31,7 @@ impl Scope {
     #[must_use]
     pub fn of(base: &MarkerBase, key: &ResourceKey) -> Self {
         Self {
-            org: base.org_id.as_str().to_string(),
+            org: Some(base.org_id.as_str().to_string()),
             stack: Some(base.stack_id.as_str().to_string()),
             env: Some(base.env.clone()),
             key: Some(key.to_string()),
@@ -40,10 +41,10 @@ impl Scope {
     /// `(tag key, value)` pairs every object in this scope carries.
     #[must_use]
     pub fn pairs(&self) -> Vec<(&'static str, String)> {
-        let mut v = vec![
-            (TAG_MANAGED_BY, MANAGED_BY.to_string()),
-            (TAG_ORG, self.org.clone()),
-        ];
+        let mut v = vec![(TAG_MANAGED_BY, MANAGED_BY.to_string())];
+        if let Some(o) = &self.org {
+            v.push((TAG_ORG, o.clone()));
+        }
         if let Some(s) = &self.stack {
             v.push((TAG_STACK, s.clone()));
         }
@@ -94,7 +95,12 @@ pub fn tag_spec(rt: ResourceType, tags: &BTreeMap<String, String>) -> TagSpecifi
 #[must_use]
 pub fn tags_to_map(tags: &[Tag]) -> BTreeMap<String, String> {
     tags.iter()
-        .filter_map(|t| Some((t.key()?.to_string(), t.value().unwrap_or_default().to_string())))
+        .filter_map(|t| {
+            Some((
+                t.key()?.to_string(),
+                t.value().unwrap_or_default().to_string(),
+            ))
+        })
         .collect()
 }
 

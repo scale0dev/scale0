@@ -204,7 +204,11 @@ fn parse_cidr(c: &str) -> Option<(u32, u8)> {
 
 fn overlaps(a: (u32, u8), b: (u32, u8)) -> bool {
     let p = a.1.min(b.1);
-    let mask = if p == 0 { 0 } else { u32::MAX << (32 - u32::from(p)) };
+    let mask = if p == 0 {
+        0
+    } else {
+        u32::MAX << (32 - u32::from(p))
+    };
     (a.0 & mask) == (b.0 & mask)
 }
 
@@ -274,11 +278,7 @@ fn subnet_cidrs(vpc_cidr: &str) -> Result<Vec<String>, ProviderError> {
         .collect())
 }
 
-fn part_tags(
-    req: &ApplyRequest,
-    name: &str,
-    part: &str,
-) -> BTreeMap<String, String> {
+fn part_tags(req: &ApplyRequest, name: &str, part: &str) -> BTreeMap<String, String> {
     let mut t = marker_tags(&req.marker, name);
     t.insert(TAG_PART.to_string(), part.to_string());
     t
@@ -485,9 +485,10 @@ pub async fn apply(
     }
     let cidrs = subnet_cidrs(&vpc_cidr)?;
     for (i, part) in SUBNET_PARTS.iter().enumerate() {
-        let existing = f.subnets.iter().find(|s| {
-            tags_to_map(s.tags()).get(TAG_PART).map(String::as_str) == Some(*part)
-        });
+        let existing = f
+            .subnets
+            .iter()
+            .find(|s| tags_to_map(s.tags()).get(TAG_PART).map(String::as_str) == Some(*part));
         let subnet_id = if let Some(s) = existing {
             s.subnet_id().unwrap_or_default().to_string()
         } else {
@@ -503,11 +504,7 @@ pub async fn apply(
                         .availability_zone(zone)
                         .tag_specifications(tag_spec(
                             ResourceType::Subnet,
-                            &part_tags(
-                                req,
-                                &object_name(&op.marker, part, &spec.name, 63),
-                                part,
-                            ),
+                            &part_tags(req, &object_name(&op.marker, part, &spec.name, 63), part),
                         ))
                         .send(),
                 )
@@ -587,7 +584,9 @@ pub async fn apply(
         sg.ip_permissions().iter().any(|p| {
             p.from_port() == Some(port)
                 && p.to_port() == Some(port)
-                && p.ip_ranges().iter().any(|r| r.cidr_ip() == Some("0.0.0.0/0"))
+                && p.ip_ranges()
+                    .iter()
+                    .any(|r| r.cidr_ip() == Some("0.0.0.0/0"))
         })
     };
     let missing: Vec<IpPermission> = [80, 443]
@@ -727,7 +726,10 @@ pub async fn delete(b: &Bound, op: &OpContext, scope: &Scope) -> Result<(), Prov
                 .map(|_| ());
             // Not attached (anymore) is fine.
             if let Err(e) = r
-                && !matches!(e.kind, ErrorKind::NotFound | ErrorKind::Conflict | ErrorKind::InvalidSpec)
+                && !matches!(
+                    e.kind,
+                    ErrorKind::NotFound | ErrorKind::Conflict | ErrorKind::InvalidSpec
+                )
             {
                 return Err(e);
             }
@@ -737,7 +739,9 @@ pub async fn delete(b: &Bound, op: &OpContext, scope: &Scope) -> Result<(), Prov
                 g.write(
                     op,
                     "ec2:DeleteInternetGateway",
-                    ec2.delete_internet_gateway().internet_gateway_id(igw).send(),
+                    ec2.delete_internet_gateway()
+                        .internet_gateway_id(igw)
+                        .send(),
                 )
                 .await
                 .map(|_| ()),

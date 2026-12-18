@@ -158,12 +158,12 @@ where
     let (kind, detail) = match err {
         SdkError::TimeoutError(_) => (ErrorKind::Timeout, "request timed out".to_string()),
         SdkError::DispatchFailure(d) => {
-            let kind = if d.is_timeout() {
-                ErrorKind::Timeout
-            } else {
-                ErrorKind::Transient
-            };
-            (kind, "could not reach the service".to_string())
+            // A connect timeout is a network blip, not an exhausted operation deadline.
+            let _ = d;
+            (
+                ErrorKind::Transient,
+                "could not reach the service".to_string(),
+            )
         }
         SdkError::ResponseError(_) => (ErrorKind::Transient, "unreadable response".to_string()),
         SdkError::ConstructionFailure(_) => (ErrorKind::InvalidSpec, "invalid request".to_string()),

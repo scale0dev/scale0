@@ -80,6 +80,14 @@ pub trait ProviderHarness: Send + Sync {
     /// so engines with scarce resources (address pools, quotas) are not exhausted. The default does
     /// nothing.
     fn between_runs(&self) {}
+
+    /// The fault points PRV-002 exercises, out of `total` countable provider calls. The default
+    /// is every one. A harness over a real cloud, where one crash-resume cycle costs minutes and
+    /// money, may narrow the sweep (and must say so in its report); the full sweep stays the
+    /// default and is selectable by that harness.
+    fn crash_points(&self, total: u64) -> Vec<u64> {
+        (1..=total).collect()
+    }
 }
 
 /// Harness for [`FakeCloud`].

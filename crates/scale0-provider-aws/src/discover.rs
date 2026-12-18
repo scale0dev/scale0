@@ -25,7 +25,7 @@ pub struct Object {
 
 fn scope_of(s: &DiscoveryScope) -> Scope {
     Scope {
-        org: s.org_id.as_str().to_string(),
+        org: Some(s.org_id.as_str().to_string()),
         stack: s.stack_id.as_ref().map(|x| x.as_str().to_string()),
         env: s.env.clone(),
         key: None,
@@ -55,7 +55,11 @@ pub async fn objects(
     };
 
     let r = g
-        .read(op, "ec2:DescribeVpcs", ec2.describe_vpcs().set_filters(f()).send())
+        .read(
+            op,
+            "ec2:DescribeVpcs",
+            ec2.describe_vpcs().set_filters(f()).send(),
+        )
         .await?;
     for x in r.vpcs() {
         push("vpc", x.vpc_id(), x.tags());
@@ -208,7 +212,11 @@ pub fn group(objs: Vec<Object>) -> Vec<Discovered> {
             m.env,
             m.resource_key
         );
-        groups.entry(id).or_insert_with(|| (m, Vec::new())).1.push(o);
+        groups
+            .entry(id)
+            .or_insert_with(|| (m, Vec::new()))
+            .1
+            .push(o);
     }
     groups
         .into_values()
@@ -240,4 +248,9 @@ pub async fn discover(
     scope: &DiscoveryScope,
 ) -> Result<Vec<Discovered>, ProviderError> {
     Ok(group(objects(b, op, &scope_of(scope)).await?))
+}
+
+/// Everything scale0-managed in the account/region, whatever its tenant (sweeps, leak reports).
+pub async fn discover_all(b: &Bound, op: &OpContext) -> Result<Vec<Discovered>, ProviderError> {
+    Ok(group(objects(b, op, &Scope::default()).await?))
 }

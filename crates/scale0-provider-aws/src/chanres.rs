@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: BUSL-1.1
+//! Workload, Store, Volume and Ingress: reconciled on the host through the S3 channel.
+
+use crate::channel::{
+    Channel, Desired, Intent, Outcome, answer_key, desired_key, host_id, list_hosts, now_ms,
+};
+use crate::common::Scope;
+use crate::connect::Bound;
+use crate::provider::AwsOptions;
+use crate::tags::env_hash;
+use aws_sdk_ec2::types::Filter;
+use scale0_provider_sdk::{
+    ApplyOutcome, ApplyRequest, Discovered, DiscoveryScope, ErrorKind, Observed, OpContext,
+    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Status, StorePlacement,
+};
+use std::time::Duration;
+
+const POLL: Duration = Duration::from_secs(2);
+
+fn channel<'a>(
+    b: &'a Bound,
+    opts: &'a AwsOptions,
+    host_id: String,
+) -> Result<Channel<'a>, ProviderError> {
+    let bucket = opts.channel_bucket.as_deref().ok_or_else(|| {
+        ProviderError::new(
+            ErrorKind::InvalidSpec,
+            "host resources need the channel bucket (AwsOptions::channel_bucket)",
+        )
+    })?;
+    Ok(Channel {
+        b,
+        bucket,
+        prefix: &opts.channel_prefix,
+        host_id,
+    })
+}
+
+/// The host a spec lives on.
+fn host_of(op: &OpContext, req: &ApplyRequest) -> Result<String, ProviderError> {
+    let missing = || {
+        ProviderError::new(
+            ErrorKind::InvalidSpec,
+            "this resource is not placed on a host",
+        )
+    };
+    match &req.spec {
+        ResourceSpec::Workload(w) => w
+            .host
+            .as_ref()
+            .map(|h| host_id(&op.marker, h))
+            .ok_or_else(missing),
+        ResourceSpec::Store(s) => match &s.placement {
+            StorePlacement::OnHost { host } => Ok(host_id(&op.marker, host)),
+            StorePlacement::Managed => Err(missing()),
+        },
+        ResourceSpec::Volume(v) => Ok(host_id(&op.marker, &v.attach_to)),
+        ResourceSpec::Ingress(i) => req
+            .dependencies
+            .get(&i.target)
+            .and_then(|o| o.provider_data.value.get("host_id"))
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+            .ok_or_else(missing),
+        _ => Err(missing()),
+    }
+}
+
+/// Adds the host id to `provider_data` so later calls find the mailbox from the key alone.
+fn wrap(mut o: Observed, host_id: &str) -> Observed {
+    let inner = o.provider_data.value.clone();
+    o.provider_data.value = serde_json::json!({ "host_id": host_id, "inner": inner });
+    o
+}
+
+pub async fn apply(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    req: &ApplyRequest,
+) -> Result<ApplyOutcome, ProviderError> {
+    let hid = host_of(op, req)?;
+    let ch = channel(b, opts, hid.clone())?;
+    if let Some(a) = ch.get_answer(op, &req.key).await? {
+        if a.spec_hash == req.spec_hash
+            && a.outcome == Outcome::Applied
+            && let Some(o) = a.observed
+        {
+            return Ok(ApplyOutcome::new(wrap(o, &hid)));
+        }
+        // A stale answer (a failure, or another version) must not satisfy the wait below.
+        ch.remove(op, &answer_key(&opts.channel_prefix, &hid, &req.key))
+            .await?;
+    }
+    if !ch.agent_alive(op).await? {
+        return Err(ProviderError::new(
+            ErrorKind::Transient,
+            "the host agent is not running yet",
+        ));
+    }
+    ch.put_desired(
+        op,
+        &Desired {
+            key: req.key.clone(),
+            intent: Intent::Apply,
+            spec: Some(req.spec.clone()),
+            spec_hash: req.spec_hash.clone(),
+            marker: req.marker.clone(),
+            seq: u64::try_from(now_ms()).unwrap_or(0),
+        },
+    )
+    .await?;
+    let a = ch.wait_answer(op, &req.key, &req.spec_hash, POLL).await?;
+    let o = a
+        .observed
+        .ok_or_else(|| ProviderError::internal("the host agent answered without an object"))?;
+    // Secrets stay on the host (ADR-0023): the outcome carries none.
+    Ok(ApplyOutcome::new(wrap(o, &hid)))
+}
+
+/// Which host mailbox holds `key`: from the stored `provider_data`, else by scanning this
+/// environment's hosts (state-lost recovery).
+async fn locate(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    r: &ResourceRef,
+) -> Result<Option<String>, ProviderError> {
+    if let Some(h) = r
+        .provider_data
+        .as_ref()
+        .and_then(|d| d.value.get("host_id"))
+        .and_then(|v| v.as_str())
+    {
+        return Ok(Some(h.to_string()));
+    }
+    let Some(bucket) = opts.channel_bucket.as_deref() else {
+        return Ok(None);
+    };
+    let want = format!("s0-{}-host-", env_hash(&op.marker));
+    for id in list_hosts(b, op, bucket, &opts.channel_prefix).await? {
+        if !id.starts_with(&want) {
+            continue;
+        }
+        let ch = channel(b, opts, id.clone())?;
+        if ch.get_desired(op, &r.key).await?.is_some() || ch.get_answer(op, &r.key).await?.is_some()
+        {
+            return Ok(Some(id));
+        }
+    }
+    Ok(None)
+}
+
+pub async fn observe(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    r: &ResourceRef,
+) -> Result<Option<Observed>, ProviderError> {
+    let Some(hid) = locate(b, op, opts, r).await? else {
+        return Ok(None);
+    };
+    let ch = channel(b, opts, hid.clone())?;
+    let Some(a) = ch.get_answer(op, &r.key).await? else {
+        return Ok(None);
+    };
+    match (a.outcome, a.observed) {
+        (Outcome::Applied, Some(o)) => Ok(Some(wrap(o, &hid))),
+        _ => Ok(None),
+    }
+}
+
+async fn host_instance_exists(
+    b: &Bound,
+    op: &OpContext,
+    scope: &Scope,
+    hid: &str,
+) -> Result<bool, ProviderError> {
+    let mut f = scope.ec2_filters(None);
+    f.push(Filter::builder().name("tag:Name").values(hid).build());
+    f.push(
+        Filter::builder()
+            .name("instance-state-name")
+            .set_values(Some(
+                ["pending", "running", "stopping", "stopped"]
+                    .map(String::from)
+                    .to_vec(),
+            ))
+            .build(),
+    );
+    let r = b
+        .gate
+        .read(
+            op,
+            "ec2:DescribeInstances",
+            b.clients
+                .ec2
+                .describe_instances()
+                .set_filters(Some(f))
+                .send(),
+        )
+        .await?;
+    Ok(r.reservations().iter().any(|r| !r.instances().is_empty()))
+}
+
+pub async fn delete(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    r: &ResourceRef,
+) -> Result<(), ProviderError> {
+    let Some(hid) = locate(b, op, opts, r).await? else {
+        return Ok(());
+    };
+    let ch = channel(b, opts, hid.clone())?;
+    let desired = ch.get_desired(op, &r.key).await?;
+    let answered = ch.get_answer(op, &r.key).await?;
+    let Some(d) = desired.or_else(|| {
+        answered.as_ref().map(|_| Desired {
+            key: r.key.clone(),
+            intent: Intent::Delete,
+            spec: None,
+            spec_hash: String::new(),
+            marker: op.marker.for_resource(&r.key, false),
+            seq: 0,
+        })
+    }) else {
+        return Ok(());
+    };
+    if ch.agent_alive(op).await? {
+        let hash = format!("delete-{}", now_ms());
+        ch.put_desired(
+            op,
+            &Desired {
+                key: r.key.clone(),
+                intent: Intent::Delete,
+                spec: None,
+                spec_hash: hash.clone(),
+                marker: d.marker.clone(),
+                seq: u64::try_from(now_ms()).unwrap_or(0),
+            },
+        )
+        .await?;
+        ch.wait_answer(op, &r.key, &hash, POLL).await?;
+    } else if host_instance_exists(b, op, &Scope::of(&op.marker, &r.key), &hid).await? {
+        return Err(ProviderError::new(
+            ErrorKind::Transient,
+            "the host is up but its agent does not answer; cannot remove the resource",
+        ));
+    }
+    ch.remove(op, &desired_key(&opts.channel_prefix, &hid, &r.key))
+        .await?;
+    ch.remove(op, &answer_key(&opts.channel_prefix, &hid, &r.key))
+        .await
+}
+
+pub async fn discover(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    scope: &DiscoveryScope,
+) -> Result<Vec<Discovered>, ProviderError> {
+    discover_where(b, op, opts, &|m| {
+        m.org_id == scope.org_id
+            && scope.stack_id.as_ref().is_none_or(|s| *s == m.stack_id)
+            && scope.env.as_ref().is_none_or(|e| *e == m.env)
+    })
+    .await
+}
+
+pub async fn discover_all(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+) -> Result<Vec<Discovered>, ProviderError> {
+    discover_where(b, op, opts, &|_| true).await
+}
+
+async fn discover_where(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    select: &(dyn Fn(&scale0_provider_sdk::OwnershipMarker) -> bool + Sync),
+) -> Result<Vec<Discovered>, ProviderError> {
+    let Some(bucket) = opts.channel_bucket.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for id in list_hosts(b, op, bucket, &opts.channel_prefix).await? {
+        let ch = channel(b, opts, id.clone())?;
+        for d in ch.list_desired(op).await? {
+            if !select(&d.marker) || d.intent != Intent::Apply {
+                continue;
+            }
+            out.push(Discovered {
+                resource: ResourceRef {
+                    key: d.key.clone(),
+                    external_id: Some(d.key.to_string()),
+                    adopted: false,
+                    provider_data: Some(scale0_provider_sdk::ProviderData {
+                        schema_version: 1,
+                        value: serde_json::json!({ "host_id": id }),
+                    }),
+                },
+                marker: d.marker.clone(),
+                external_id: d.key.to_string(),
+                status: Status::Ready,
+            });
+        }
+    }
+    let _: Option<&ResourceKey> = None;
+    Ok(out)
+}
