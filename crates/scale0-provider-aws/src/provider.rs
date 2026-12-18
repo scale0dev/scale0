@@ -192,6 +192,12 @@ impl AwsSession {
         Ok(dedupe(found))
     }
 
+    /// The bound clients (live measurement tests read the channel through them).
+    #[must_use]
+    pub fn bound(&self) -> &Bound {
+        &self.bound
+    }
+
     /// The call gate, for fault injection in live tests.
     #[must_use]
     pub fn gate(&self) -> &Arc<crate::gate::Gate> {
