@@ -8,6 +8,7 @@ use common::AwsLiveHarness;
 use scale0_provider_conformance::run_all;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn aws_provider_passes_every_requirement_live() {
     let h = AwsLiveHarness::connect("live").await;
     assert!(

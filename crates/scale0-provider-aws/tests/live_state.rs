@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn s3_backend_passes_the_state_backend_suite() {
     let live = common::live().await;
     let prefix = format!("tests/{}", uuid::Uuid::now_v7().simple());

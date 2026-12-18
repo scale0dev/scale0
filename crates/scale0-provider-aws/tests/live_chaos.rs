@@ -99,6 +99,7 @@ async fn chaos_child() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn killed_mid_apply_then_resumed_converges_without_leaks() {
     let h = AwsLiveHarness::connect("live").await;
     let exe = std::env::current_exe().unwrap();

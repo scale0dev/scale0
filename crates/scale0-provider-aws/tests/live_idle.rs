@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn one_idle_host_is_measured() {
     let minutes: u64 = std::env::var("SCALE0_IDLE_MINUTES")
         .ok()

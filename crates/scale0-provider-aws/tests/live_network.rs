@@ -12,6 +12,7 @@ use scale0_provider_sdk::{
 use std::collections::BTreeMap;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn network_and_registry_converge_and_leave_nothing() {
     let _live = common::live().await;
     let op = common::op();

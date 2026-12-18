@@ -20,6 +20,8 @@ allow = [
   "CC0-1.0",
   # Mozilla root certificate data (webpki-root-certs), permissive.
   "CDLA-Permissive-2.0",
+  # Permissive, OSI approved (minicbor, pulled in by the AWS SDK tagging client).
+  "BlueOak-1.0.0",
 ]
 confidence-threshold = 0.8
 unused-allowed-license = "allow"
@@ -32,10 +34,16 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 deny = [
-  # Cloud SDKs must never enter this workspace until a provider crate is added and this list is
-# narrowed with `wrappers` (AGENTS.md section 1.2).
-  { crate = "aws-sdk-ec2" },
-  { crate = "aws-config" },
+  # Cloud SDKs may be used only by the provider crate named in `wrappers` (AGENTS.md section 1.2).
+  { crate = "aws-sdk-ec2", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-ecr", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-iam", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-s3", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-ssm", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-sts", wrappers = ["scale0-provider-aws", "aws-config"] },
+  { crate = "aws-sdk-servicequotas", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-sdk-resourcegroupstagging", wrappers = ["scale0-provider-aws"] },
+  { crate = "aws-config", wrappers = ["scale0-provider-aws"] },
 ]
 
 [sources]

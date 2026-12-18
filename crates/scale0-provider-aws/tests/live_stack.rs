@@ -35,6 +35,7 @@ async fn http_status(ip: &str) -> Option<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
 async fn standard_stack_cycles_leave_nothing() {
     let cycles: usize = std::env::var("SCALE0_CYCLES")
         .ok()
