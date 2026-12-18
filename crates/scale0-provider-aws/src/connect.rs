@@ -128,13 +128,29 @@ pub async fn bind(conn: &Connection, op: &OpContext) -> Result<Bound, ProviderEr
     };
     let clients = Clients::new(&cfg, &region);
     let gate = Gate::new();
-    let who = gate
-        .read(
-            op,
-            "sts:GetCallerIdentity",
-            clients.sts.get_caller_identity().send(),
-        )
-        .await?;
+    let mut attempt = 0u32;
+    let who = loop {
+        match gate
+            .read(
+                op,
+                "sts:GetCallerIdentity",
+                clients.sts.get_caller_identity().send(),
+            )
+            .await
+        {
+            Ok(w) => break w,
+            // Connecting is the one call worth retrying here: nothing has happened yet.
+            Err(e) if matches!(e.kind, ErrorKind::Transient) && attempt < 3 => {
+                attempt += 1;
+                op.guard(async {
+                    tokio::time::sleep(Duration::from_millis(500 * u64::from(attempt))).await;
+                    Ok(())
+                })
+                .await?;
+            }
+            Err(e) => return Err(e),
+        }
+    };
     Ok(Bound {
         clients,
         identity: Identity {

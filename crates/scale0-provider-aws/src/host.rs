@@ -197,6 +197,7 @@ async fn observed_of(
     op: &OpContext,
     key: &ResourceKey,
     i: &Instance,
+    hash: Option<&str>,
 ) -> Result<Observed, ProviderError> {
     let tags = tags_to_map(i.tags());
     let alive = match ch {
@@ -210,7 +211,6 @@ async fn observed_of(
         Some(InstanceStateName::Stopping) => Status::Updating,
         _ => Status::Deleting,
     };
-    let ready = matches!(status, Status::Ready | Status::Stopped);
     let ip = i.public_ip_address().map(str::to_string);
     let mut outputs = Outputs::default();
     if let Some(ip) = &ip {
@@ -223,12 +223,10 @@ async fn observed_of(
         key: key.clone(),
         external_id: i.instance_id().unwrap_or_default().to_string(),
         status,
-        // The hash tag is the commit point: it is written only once the agent answered.
-        spec_hash: if ready {
-            tags.get(TAG_SPEC_HASH).cloned().unwrap_or_default()
-        } else {
-            String::new()
-        },
+        spec_hash: hash
+            .map(str::to_string)
+            .or_else(|| tags.get(TAG_SPEC_HASH).cloned())
+            .unwrap_or_default(),
         exposure: if ip.is_some() {
             Exposure::public(vec![80, 443])
         } else {
@@ -269,7 +267,7 @@ pub async fn observe(
         prefix: &opts.channel_prefix,
         host_id: hid,
     });
-    Ok(Some(observed_of(ch.as_ref(), op, key, i).await?))
+    Ok(Some(observed_of(ch.as_ref(), op, key, i, None).await?))
 }
 
 async fn wait_state(
@@ -431,7 +429,15 @@ pub async fn apply(
                 })?;
             let mut tags = marker_tags(&req.marker, &hid);
             tags.insert(TAG_PART.into(), "host".into());
-            let token = client_token(&op.marker, &req.key, &req.spec_hash);
+            tags.insert(TAG_SPEC_HASH.into(), req.spec_hash.clone());
+            // A client token pins ALL parameters of a launch for hours, so everything that shapes the
+            // launch (subnet, image, agent build) is part of it; a retry of the same launch still
+            // gets the same token and therefore the same instance.
+            let token = client_token(
+                &op.marker,
+                &req.key,
+                &format!("{}|{subnet_id}|{ami}|{sha}", req.spec_hash),
+            );
             let mut attempt = 0u32;
             loop {
                 let r = b
@@ -498,28 +504,24 @@ pub async fn apply(
             }
         };
 
-    wait_state(b, op, scope, &[InstanceStateName::Running]).await?;
-    wait_agent(&ch, op).await?;
-
-    let id = instance.instance_id().unwrap_or_default().to_string();
-    let mut commit = BTreeMap::new();
-    commit.insert(TAG_SPEC_HASH.to_string(), req.spec_hash.clone());
-    b.gate
-        .write(
-            op,
-            "ec2:CreateTags",
-            ec2.create_tags()
-                .resources(&id)
-                .set_tags(Some(ec2_tags(&commit)))
-                .send(),
-        )
-        .await?;
-    let found = find(b, op, scope).await?;
-    let i = found
-        .first()
-        .ok_or_else(|| ProviderError::internal("host vanished right after apply"))?;
+    // Non-blocking: boot and agent start-up are observed, not awaited (the engine polls).
+    let have = tags_to_map(instance.tags()).get(TAG_SPEC_HASH).cloned();
+    if have.as_deref() != Some(req.spec_hash.as_str()) {
+        let mut upd = BTreeMap::new();
+        upd.insert(TAG_SPEC_HASH.to_string(), req.spec_hash.clone());
+        b.gate
+            .write(
+                op,
+                "ec2:CreateTags",
+                ec2.create_tags()
+                    .resources(instance.instance_id().unwrap_or_default())
+                    .set_tags(Some(ec2_tags(&upd)))
+                    .send(),
+            )
+            .await?;
+    }
     Ok(ApplyOutcome::new(
-        observed_of(Some(&ch), op, &req.key, i).await?,
+        observed_of(Some(&ch), op, &req.key, &instance, Some(&req.spec_hash)).await?,
     ))
 }
 
@@ -637,5 +639,5 @@ pub async fn lifecycle(
     let i = found
         .first()
         .ok_or_else(|| ProviderError::internal("host vanished"))?;
-    observed_of(ch.as_ref(), op, key, i).await
+    observed_of(ch.as_ref(), op, key, i, None).await
 }

@@ -117,6 +117,16 @@ async fn standard_stack_cycles_leave_nothing() {
             eprintln!("cycle {cycle}: {key} {:?}", observed.status);
             applied.insert(key.clone(), observed);
         }
+        let host_ref = ResourceRef::from_key(samples::host_key());
+        for _ in 0..60 {
+            if ip.is_some() {
+                break;
+            }
+            if let Some(o) = session.observe(&host_ref, &op).await.unwrap() {
+                ip = o.outputs.endpoints.get("public_ip").cloned();
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
         let ip = ip.expect("host has a public ip");
         let status = http_status(&ip).await;
         eprintln!("cycle {cycle}: GET http://<host>/ -> {status:?}");

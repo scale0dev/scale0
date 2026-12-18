@@ -88,34 +88,65 @@ pub async fn apply(
         {
             return Ok(ApplyOutcome::new(wrap(o, &hid)));
         }
-        // A stale answer (a failure, or another version) must not satisfy the wait below.
+        // A stale answer (a failure, or another version) must not satisfy later reads.
         ch.remove(op, &answer_key(&opts.channel_prefix, &hid, &req.key))
             .await?;
     }
-    if !ch.agent_alive(op).await? {
-        return Err(ProviderError::new(
-            ErrorKind::Transient,
-            "the host agent is not running yet",
-        ));
+    let requested = ch
+        .get_desired(op, &req.key)
+        .await?
+        .is_some_and(|d| d.intent == Intent::Apply && d.spec_hash == req.spec_hash);
+    if !requested {
+        ch.put_desired(
+            op,
+            &Desired {
+                key: req.key.clone(),
+                intent: Intent::Apply,
+                spec: Some(req.spec.clone()),
+                spec_hash: req.spec_hash.clone(),
+                marker: req.marker.clone(),
+                seq: u64::try_from(now_ms()).unwrap_or(0),
+            },
+        )
+        .await?;
     }
-    ch.put_desired(
-        op,
-        &Desired {
-            key: req.key.clone(),
-            intent: Intent::Apply,
-            spec: Some(req.spec.clone()),
-            spec_hash: req.spec_hash.clone(),
-            marker: req.marker.clone(),
-            seq: u64::try_from(now_ms()).unwrap_or(0),
+    // Non-blocking: the host agent converges asynchronously; the engine polls `observe`.
+    Ok(ApplyOutcome::new(pending(
+        &req.key,
+        &req.spec,
+        &req.spec_hash,
+        &req.marker,
+        &hid,
+        Status::Creating,
+    )))
+}
+
+fn pending(
+    key: &ResourceKey,
+    spec: &ResourceSpec,
+    hash: &str,
+    marker: &scale0_provider_sdk::OwnershipMarker,
+    hid: &str,
+    status: Status,
+) -> Observed {
+    let ports = spec.declared_public_ports();
+    Observed {
+        key: key.clone(),
+        external_id: key.to_string(),
+        status,
+        spec_hash: hash.to_string(),
+        exposure: if ports.is_empty() {
+            scale0_provider_sdk::Exposure::Private
+        } else {
+            scale0_provider_sdk::Exposure::public(ports)
         },
-    )
-    .await?;
-    let a = ch.wait_answer(op, &req.key, &req.spec_hash, POLL).await?;
-    let o = a
-        .observed
-        .ok_or_else(|| ProviderError::internal("the host agent answered without an object"))?;
-    // Secrets stay on the host (ADR-0023): the outcome carries none.
-    Ok(ApplyOutcome::new(wrap(o, &hid)))
+        outputs: scale0_provider_sdk::Outputs::default(),
+        provider_data: scale0_provider_sdk::ProviderData {
+            schema_version: 1,
+            value: serde_json::json!({ "host_id": hid, "inner": null }),
+        },
+        marker: Some(marker.clone()),
+    }
 }
 
 /// Which host mailbox holds `key`: from the stored `provider_data`, else by scanning this
@@ -161,13 +192,40 @@ pub async fn observe(
         return Ok(None);
     };
     let ch = channel(b, opts, hid.clone())?;
-    let Some(a) = ch.get_answer(op, &r.key).await? else {
-        return Ok(None);
+    let desired = ch.get_desired(op, &r.key).await?;
+    let answer = ch.get_answer(op, &r.key).await?;
+    let Some(d) = desired else {
+        return Ok(match answer {
+            Some(a) if a.outcome == Outcome::Applied => a.observed.map(|o| wrap(o, &hid)),
+            _ => None,
+        });
     };
-    match (a.outcome, a.observed) {
-        (Outcome::Applied, Some(o)) => Ok(Some(wrap(o, &hid))),
-        _ => Ok(None),
-    }
+    let spec = d.spec.clone();
+    let matching = answer.filter(|a| a.spec_hash == d.spec_hash);
+    Ok(match (d.intent, matching) {
+        (Intent::Apply, Some(a)) => match (a.outcome, a.observed) {
+            (Outcome::Applied, Some(o)) => Some(wrap(o, &hid)),
+            (Outcome::Failed, _) => spec.map(|s| {
+                let reason = a
+                    .error
+                    .map_or_else(|| "apply failed".to_string(), |e| e.message);
+                pending(
+                    &r.key,
+                    &s,
+                    &d.spec_hash,
+                    &d.marker,
+                    &hid,
+                    Status::Failed { reason },
+                )
+            }),
+            _ => None,
+        },
+        (Intent::Apply, None) => {
+            spec.map(|s| pending(&r.key, &s, &d.spec_hash, &d.marker, &hid, Status::Creating))
+        }
+        (Intent::Delete, Some(_)) => None,
+        (Intent::Delete, None) => None,
+    })
 }
 
 async fn host_instance_exists(
