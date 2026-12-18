@@ -6,7 +6,7 @@ members = [
     "crates/scale0-proxy",
     "crates/scale0-agent",
     "crates/scale0-mcp",
-    "crates/scale0-cli",
+    "crates/scale0-cli", "crates/scale0-provider-docker",
 ]
 
 [workspace.package]
