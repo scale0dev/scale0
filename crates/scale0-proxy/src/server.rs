@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: BUSL-1.1
+//! The proxy itself: host routing, buffered wake, forwarding, WebSocket tunnelling (RT-003..008).
+
+use crate::body::{BoxError, Guarded, ProxyBody, empty, full};
+use crate::routes::{RouteSet, Routes, StaleGeneration};
+use crate::service::{Service, ServiceState};
+use crate::tls::ChallengeStore;
+use crate::waker::{WakeError, Waker};
+use bytes::Bytes;
+use futures_util::future::BoxFuture;
+use http_body_util::{BodyExt, Limited};
+use hyper::body::{Body as _, Incoming};
+use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
+use hyper::{Method, Request, Response, StatusCode, Uri};
+use hyper_util::client::legacy::Client;
+use hyper_util::client::legacy::connect::HttpConnector;
+use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::service::TowerToHyperService;
+use std::convert::Infallible;
+use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
+
+/// Proxy tuning.
+#[derive(Debug, Clone)]
+pub struct ProxyConfig {
+    /// How long a client waits for a wake.
+    pub wake_timeout: Duration,
+    /// Largest request body held in memory while a service wakes.
+    pub max_buffered_body: usize,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            wake_timeout: Duration::from_secs(15),
+            max_buffered_body: 10 * 1024 * 1024,
+        }
+    }
+}
+
+/// Status of one service for `GET /v1/services`.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ServiceStatus {
+    pub name: String,
+    pub state: ServiceState,
+    pub active_streams: usize,
+}
+
+struct Inner {
+    routes: Routes,
+    config: ProxyConfig,
+    client: Client<HttpConnector, ProxyBody>,
+    challenges: ChallengeStore,
+}
+
+/// The proxy: shared state behind every connection.
+#[derive(Clone)]
+pub struct Proxy {
+    inner: Arc<Inner>,
+}
+
+impl Proxy {
+    #[must_use]
+    pub fn new(waker: Arc<dyn Waker>, config: ProxyConfig) -> Self {
+        let mut connector = HttpConnector::new();
+        connector.set_nodelay(true);
+        let client = Client::builder(TokioExecutor::new()).build(connector);
+        Self {
+            inner: Arc::new(Inner {
+                routes: Routes::new(waker),
+                config,
+                client,
+                challenges: ChallengeStore::default(),
+            }),
+        }
+    }
+
+    /// Replace the routing table.
+    ///
+    /// # Errors
+    /// [`StaleGeneration`] when the table is older than the live one.
+    pub fn set_routes(&self, set: &RouteSet) -> Result<(), StaleGeneration> {
+        self.inner.routes.swap(set)
+    }
+
+    /// The live routing table.
+    #[must_use]
+    pub fn routes(&self) -> &Routes {
+        &self.inner.routes
+    }
+
+    /// HTTP-01 tokens answered on `/.well-known/acme-challenge/`.
+    #[must_use]
+    pub fn challenges(&self) -> &ChallengeStore {
+        &self.inner.challenges
+    }
+
+    /// State of every service.
+    #[must_use]
+    pub fn services(&self) -> Vec<ServiceStatus> {
+        self.inner
+            .routes
+            .load()
+            .services()
+            .map(|s| ServiceStatus {
+                name: s.name().to_string(),
+                state: s.state(),
+                active_streams: s.active_streams(),
+            })
+            .collect()
+    }
+
+    /// One reaper pass; returns how many services were put to sleep.
+    pub async fn reap_once(&self) -> usize {
+        let services: Vec<Arc<Service>> = self.inner.routes.load().services().cloned().collect();
+        let mut slept = 0;
+        for s in services {
+            if s.reap_if_idle().await {
+                slept += 1;
+            }
+        }
+        slept
+    }
+
+    /// Run the reaper until `cancel` fires.
+    pub fn spawn_reaper(&self, interval: Duration, cancel: CancellationToken) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    () = cancel.cancelled() => break,
+                    () = tokio::time::sleep(interval) => {
+                        me.reap_once().await;
+                    }
+                }
+            }
+        });
+    }
+
+    /// A tower service for one connection.
+    #[must_use]
+    pub fn connection_service(&self, peer: Option<IpAddr>, tls: bool) -> ProxyService {
+        ProxyService {
+            proxy: self.clone(),
+            peer,
+            tls,
+        }
+    }
+
+    /// Accept connections on `listener` until `cancel` fires.
+    pub async fn serve(&self, listener: TcpListener, tls: bool, cancel: CancellationToken) {
+        loop {
+            let (stream, peer) = tokio::select! {
+                () = cancel.cancelled() => return,
+                r = listener.accept() => match r {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "accept failed");
+                        continue;
+                    }
+                },
+            };
+            let svc = self.connection_service(Some(peer.ip()), tls);
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+                let conn = builder.serve_connection_with_upgrades(
+                    TokioIo::new(stream),
+                    TowerToHyperService::new(svc),
+                );
+                tokio::select! {
+                    () = cancel.cancelled() => {}
+                    r = conn => {
+                        if let Err(e) = r {
+                            tracing::debug!(error = %e, "connection ended");
+                        }
+                    }
+                }
+            });
+        }
+    }
+
+    async fn handle(
+        &self,
+        req: Request<Incoming>,
+        peer: Option<IpAddr>,
+        tls: bool,
+    ) -> Response<ProxyBody> {
+        let host = host_of(&req);
+        if let Some(token) = req
+            .uri()
+            .path()
+            .strip_prefix("/.well-known/acme-challenge/")
+        {
+            return match self.inner.challenges.get(token) {
+                Some(auth) => text(StatusCode::OK, auth),
+                None => text(StatusCode::NOT_FOUND, "not found"),
+            };
+        }
+        let service = {
+            let table = self.inner.routes.load();
+            host.as_deref().and_then(|h| table.lookup(h).cloned())
+        };
+        let Some(service) = service else {
+            return text(StatusCode::NOT_FOUND, "unknown host");
+        };
+        service.touch();
+        let guard = service.open_stream();
+        let original_host = req
+            .headers()
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .map(str::to_string)
+            .or(host)
+            .unwrap_or_default();
+        if is_upgrade(req.headers()) {
+            return self
+                .upgrade(req, &service, guard, peer, tls, &original_host)
+                .await;
+        }
+        let (parts, body) = req.into_parts();
+        let expect_continue = parts
+            .headers
+            .get(header::EXPECT)
+            .is_some_and(|v| v.as_bytes().eq_ignore_ascii_case(b"100-continue"));
+        let content_length = parts
+            .headers
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok());
+        let max = self.inner.config.max_buffered_body;
+        let awake = service.awake_upstream().is_some();
+
+        // Body handling. Bodies that fit are held in memory so the request can be replayed after a
+        // wake; large or unknown-length bodies stream straight through to an awake service.
+        let replay: Option<Bytes>;
+        let mut streaming: Option<Incoming> = None;
+        if expect_continue {
+            // Answer 100-continue only once the service is up: the body is not read before that.
+            streaming = Some(body);
+            replay = None;
+        } else if body.is_end_stream() {
+            replay = Some(Bytes::new());
+        } else if awake && content_length.is_none_or(|n| n > max) {
+            streaming = Some(body);
+            replay = None;
+        } else if content_length.is_some_and(|n| n > max) {
+            return text(StatusCode::PAYLOAD_TOO_LARGE, "request body too large");
+        } else {
+            match Limited::new(body, max).collect().await {
+                Ok(c) => replay = Some(c.to_bytes()),
+                Err(_) => return text(StatusCode::PAYLOAD_TOO_LARGE, "request body too large"),
+            }
+        }
+
+        let timeout = self.inner.config.wake_timeout;
+        let mut attempts = 0;
+        let mut streaming = streaming;
+        loop {
+            attempts += 1;
+            let addr = match tokio::time::timeout(timeout, service.ensure_awake()).await {
+                Ok(Ok(a)) => a,
+                Ok(Err(WakeError::Failed(msg))) => {
+                    tracing::warn!(service = service.name(), error = %msg, "wake failed");
+                    return text(StatusCode::BAD_GATEWAY, "the service could not be started");
+                }
+                Err(_) => {
+                    let mut r = text(StatusCode::GATEWAY_TIMEOUT, "the service is still starting");
+                    r.headers_mut()
+                        .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+                    return r;
+                }
+            };
+            let body: ProxyBody = match (&replay, streaming.take()) {
+                (Some(b), _) => full(b.clone()),
+                (None, Some(s)) => s.map_err(|e| -> BoxError { Box::new(e) }).boxed(),
+                (None, None) => empty(),
+            };
+            let out = build_request(&parts, addr, body, peer, tls, &original_host);
+            match self.inner.client.request(out).await {
+                Ok(resp) => return finish(resp, guard),
+                Err(e) if e.is_connect() && replay.is_some() && attempts < 2 => {
+                    // The container died behind our back: forget it and wake it again.
+                    service.mark_unreachable(addr);
+                }
+                Err(e) => {
+                    service.mark_unreachable(addr);
+                    tracing::warn!(service = service.name(), error = %e, "upstream request failed");
+                    return text(StatusCode::BAD_GATEWAY, "the service is unavailable");
+                }
+            }
+        }
+    }
+
+    async fn upgrade(
+        &self,
+        mut req: Request<Incoming>,
+        service: &Arc<Service>,
+        guard: crate::service::StreamGuard,
+        peer: Option<IpAddr>,
+        tls: bool,
+        original_host: &str,
+    ) -> Response<ProxyBody> {
+        let timeout = self.inner.config.wake_timeout;
+        let addr = match tokio::time::timeout(timeout, service.ensure_awake()).await {
+            Ok(Ok(a)) => a,
+            Ok(Err(_)) => return text(StatusCode::BAD_GATEWAY, "the service could not be started"),
+            Err(_) => return text(StatusCode::GATEWAY_TIMEOUT, "the service is still starting"),
+        };
+        let client_upgrade = hyper::upgrade::on(&mut req);
+        let (parts, _body) = req.into_parts();
+        let out = build_request(&parts, addr, empty(), peer, tls, original_host);
+        let mut resp = match self.inner.client.request(out).await {
+            Ok(r) => r,
+            Err(e) => {
+                service.mark_unreachable(addr);
+                tracing::warn!(service = service.name(), error = %e, "upgrade request failed");
+                return text(StatusCode::BAD_GATEWAY, "the service is unavailable");
+            }
+        };
+        if resp.status() != StatusCode::SWITCHING_PROTOCOLS {
+            return finish(resp, guard);
+        }
+        let upstream_upgrade = hyper::upgrade::on(&mut resp);
+        let (rparts, _) = resp.into_parts();
+        tokio::spawn(async move {
+            // The guard keeps the service awake for as long as the tunnel is open.
+            let _guard = guard;
+            let (Ok(client), Ok(upstream)) = (client_upgrade.await, upstream_upgrade.await) else {
+                return;
+            };
+            let mut client = TokioIo::new(client);
+            let mut upstream = TokioIo::new(upstream);
+            let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+        });
+        let mut out = Response::new(empty());
+        *out.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+        *out.headers_mut() = rparts.headers;
+        out
+    }
+}
+
+fn finish(resp: Response<Incoming>, guard: crate::service::StreamGuard) -> Response<ProxyBody> {
+    let (mut parts, body) = resp.into_parts();
+    strip_hop_by_hop(&mut parts.headers);
+    Response::from_parts(parts, Guarded::new(body, guard).boxed())
+}
+
+fn text(status: StatusCode, body: impl Into<Bytes>) -> Response<ProxyBody> {
+    let mut r = Response::new(full(body));
+    *r.status_mut() = status;
+    r.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    r
+}
+
+fn host_of<B>(req: &Request<B>) -> Option<String> {
+    let raw = req
+        .headers()
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .map(str::to_string)
+        .or_else(|| req.uri().authority().map(|a| a.as_str().to_string()))?;
+    let host = match raw.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h.to_string(),
+        _ => raw,
+    };
+    Some(host.trim_end_matches('.').to_ascii_lowercase())
+}
+
+fn is_upgrade(h: &HeaderMap) -> bool {
+    h.get(header::UPGRADE).is_some()
+        && h.get(header::CONNECTION)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.to_ascii_lowercase().contains("upgrade"))
+}
+
+const HOP_BY_HOP: [&str; 8] = [
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailer",
+    "transfer-encoding",
+    "upgrade",
+];
+
+fn strip_hop_by_hop(h: &mut HeaderMap) {
+    let named: Vec<String> = h
+        .get_all(header::CONNECTION)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for name in HOP_BY_HOP {
+        h.remove(name);
+    }
+    for name in named {
+        if let Ok(n) = HeaderName::from_bytes(name.as_bytes()) {
+            h.remove(n);
+        }
+    }
+}
+
+fn build_request(
+    parts: &hyper::http::request::Parts,
+    addr: SocketAddr,
+    body: ProxyBody,
+    peer: Option<IpAddr>,
+    tls: bool,
+    original_host: &str,
+) -> Request<ProxyBody> {
+    let upgrade = is_upgrade(&parts.headers);
+    let mut headers = parts.headers.clone();
+    let upgrade_value = headers.get(header::UPGRADE).cloned();
+    strip_hop_by_hop(&mut headers);
+    if upgrade {
+        headers.insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+        if let Some(v) = upgrade_value {
+            headers.insert(header::UPGRADE, v);
+        }
+    }
+    if let Some(ip) = peer {
+        let mut chain = headers
+            .get("x-forwarded-for")
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string)
+            .unwrap_or_default();
+        if !chain.is_empty() {
+            chain.push_str(", ");
+        }
+        chain.push_str(&ip.to_string());
+        if let Ok(v) = HeaderValue::from_str(&chain) {
+            headers.insert("x-forwarded-for", v);
+        }
+    }
+    headers.insert(
+        "x-forwarded-proto",
+        HeaderValue::from_static(if tls { "https" } else { "http" }),
+    );
+    if let Ok(v) = HeaderValue::from_str(original_host) {
+        headers.insert("x-forwarded-host", v.clone());
+        headers.insert(header::HOST, v);
+    }
+    let pq = parts
+        .uri
+        .path_and_query()
+        .map_or("/", hyper::http::uri::PathAndQuery::as_str);
+    let uri: Uri = format!("http://{addr}{pq}")
+        .parse()
+        .unwrap_or_else(|_| Uri::from_static("http://127.0.0.1/"));
+    let mut req = Request::new(body);
+    *req.method_mut() = if parts.method == Method::CONNECT {
+        Method::GET
+    } else {
+        parts.method.clone()
+    };
+    *req.uri_mut() = uri;
+    *req.headers_mut() = headers;
+    req
+}
+
+/// Tower service for one client connection.
+#[derive(Clone)]
+pub struct ProxyService {
+    proxy: Proxy,
+    peer: Option<IpAddr>,
+    tls: bool,
+}
+
+impl tower::Service<Request<Incoming>> for ProxyService {
+    type Response = Response<ProxyBody>;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Self::Response, Infallible>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, req: Request<Incoming>) -> Self::Future {
+        let proxy = self.proxy.clone();
+        let (peer, tls) = (self.peer, self.tls);
+        Box::pin(async move { Ok(proxy.handle(req, peer, tls).await) })
+    }
+}
