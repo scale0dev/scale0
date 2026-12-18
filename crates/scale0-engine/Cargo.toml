@@ -7,7 +7,7 @@ publish.workspace = true
 [dependencies]
 async-trait = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
-fs4 = { workspace = true }
+futures-util = { workspace = true }
 hex = { workspace = true }
 scale0-provider-sdk = { workspace = true }
 scale0-spec = { workspace = true }
