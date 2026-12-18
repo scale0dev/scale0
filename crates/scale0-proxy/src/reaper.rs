@@ -136,6 +136,9 @@ pub fn spawn_idle_reaper(
                                 if matches!(r.state, RouteState::Active { .. })
                                     && !r.idle_timeout.is_zero()
                                     && tracker.is_idle(&r.service_key, r.idle_timeout)
+                                    && router
+                                        .swapped_elapsed(&r.service_key)
+                                        .is_none_or(|d| d >= r.idle_timeout)
                                 {
                                     Some((
                                         r.service_key.clone(),
@@ -150,14 +153,21 @@ pub fn spawn_idle_reaper(
                     };
 
                     for (key, container_id, grace) in candidates {
-                        // Re-check right before sleeping in case a stream started concurrently.
+                        // Re-check right before sleeping in case a stream started or container swapped.
                         if tracker.active_streams_for(&key) > 0 {
+                            continue;
+                        }
+                        let still_same = router
+                            .load()
+                            .get(&key)
+                            .is_some_and(|r| r.container_id == container_id);
+                        if !still_same {
                             continue;
                         }
                         if let Err(err) = backend.sleep(&key, &container_id, grace).await {
                             tracing::warn!(service = %key, error = %err, "idle reaper sleep RPC failed");
                         } else {
-                            router.mark_sleeping(&key);
+                            router.mark_sleeping_if_container(&key, &container_id);
                         }
                     }
                 }

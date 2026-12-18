@@ -1,8 +1,8 @@
 use arc_swap::ArcSwap;
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouteState {
@@ -106,6 +106,7 @@ pub fn domain_matches(pattern: &str, host: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct RouterState {
     inner: Arc<ArcSwap<RoutingTable>>,
+    last_swapped: Arc<RwLock<HashMap<String, Instant>>>,
 }
 
 impl RouterState {
@@ -113,7 +114,22 @@ impl RouterState {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(ArcSwap::from_pointee(RoutingTable::new())),
+            last_swapped: Arc::new(RwLock::new(HashMap::new())),
         }
+    }
+
+    fn record_swap(&self, service_key: &str) {
+        if let Ok(mut guard) = self.last_swapped.write() {
+            guard.insert(service_key.to_string(), Instant::now());
+        }
+    }
+
+    #[must_use]
+    pub fn swapped_elapsed(&self, service_key: &str) -> Option<Duration> {
+        self.last_swapped
+            .read()
+            .ok()
+            .and_then(|guard| guard.get(service_key).map(Instant::elapsed))
     }
 
     #[must_use]
@@ -122,11 +138,13 @@ impl RouterState {
     }
 
     pub fn upsert_route(&self, route: ServiceRoute) {
+        let key = route.service_key.clone();
         self.inner.rcu(|current| {
             let mut next = (**current).clone();
             next.upsert(route.clone());
             next
         });
+        self.record_swap(&key);
     }
 
     pub fn remove_route(&self, service_key: &str) {
@@ -135,6 +153,9 @@ impl RouterState {
             next.remove(service_key);
             next
         });
+        if let Ok(mut guard) = self.last_swapped.write() {
+            guard.remove(service_key);
+        }
     }
 
     /// Atomically swaps a route's upstream address (blue -> green) without dropping live connections.
@@ -158,6 +179,9 @@ impl RouterState {
             }
             next
         });
+        if found {
+            self.record_swap(service_key);
+        }
         found
     }
 
@@ -166,6 +190,25 @@ impl RouterState {
         self.inner.rcu(|current| {
             let mut next = (**current).clone();
             if let Some(route) = next.routes.get_mut(service_key) {
+                found = true;
+                route.state = RouteState::Sleeping;
+            }
+            next
+        });
+        found
+    }
+
+    pub fn mark_sleeping_if_container(
+        &self,
+        service_key: &str,
+        expected_container_id: &str,
+    ) -> bool {
+        let mut found = false;
+        self.inner.rcu(|current| {
+            let mut next = (**current).clone();
+            if let Some(route) = next.routes.get_mut(service_key)
+                && route.container_id == expected_container_id
+            {
                 found = true;
                 route.state = RouteState::Sleeping;
             }

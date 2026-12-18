@@ -398,13 +398,16 @@ pub async fn start_port_forward(
         .context("failed inspecting port-forward host port")?;
     let local_addr: SocketAddr = ([127, 0, 0, 1], bound_port).into();
 
-    // Wait briefly for Node listener inside container to start accepting.
+    // Wait until Node inside the forwarder container logs PF_READY (docker-proxy accepts before Node boots).
+    let engine = AgentEngine::from_docker(docker.clone())?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while tokio::time::Instant::now() < deadline {
-        if tokio::net::TcpStream::connect(local_addr).await.is_ok() {
+        if let Ok(lines) = engine.collect_logs(&created.id, 10, "PF_READY").await
+            && !lines.is_empty()
+        {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::time::sleep(Duration::from_millis(40)).await;
     }
 
     Ok(PortForwardHandle {
