@@ -1,0 +1,32 @@
+[package]
+name = "scale0-provider-docker"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "BUSL-1.1"
+description = "Local Docker provider for scale0 (ENG-03)"
+
+[dependencies]
+async-trait = { workspace = true }
+bollard = { workspace = true }
+futures-util.workspace = true
+getrandom = { workspace = true }
+hex = { workspace = true }
+scale0-provider-sdk = { workspace = true }
+scale0-spec = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "fs"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+scale0-provider-conformance = { workspace = true }
+scale0-engine = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "time"] }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

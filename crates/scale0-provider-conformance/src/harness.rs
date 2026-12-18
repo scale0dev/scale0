@@ -65,6 +65,11 @@ pub trait ProviderHarness: Send + Sync {
         None
     }
 
+    /// Pause between polls of `observe` for providers whose objects take real time to settle.
+    fn poll_interval(&self) -> Duration {
+        Duration::ZERO
+    }
+
     /// Whether an externally created object still exists.
     fn external_exists(&self, _id: &str) -> bool {
         true

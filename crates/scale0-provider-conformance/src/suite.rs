@@ -146,6 +146,10 @@ const CASES: &[(&str, &str)] = &[
 
 /// Run every requirement against `h`.
 pub async fn run_all(h: &dyn ProviderHarness) -> ConformanceReport {
+    POLL_MS.store(
+        u64::try_from(h.poll_interval().as_millis()).unwrap_or(0),
+        Ordering::Relaxed,
+    );
     let mut report = ConformanceReport::default();
     for (id, title) in CASES {
         let outcome = match dispatch(id, h).await {
@@ -187,6 +191,15 @@ async fn dispatch(id: &str, h: &dyn ProviderHarness) -> Case {
 // ---------------------------------------------------------------------------------------------
 
 static COUNTER: AtomicU64 = AtomicU64::new(1);
+static POLL_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Wait between polls of an eventually consistent provider (zero for simulated ones).
+async fn pause() {
+    let ms = POLL_MS.load(Ordering::Relaxed);
+    if ms > 0 {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+}
 const DEFAULT_DEADLINE: Duration = Duration::from_secs(120);
 const MAX_POLLS: usize = 100;
 
@@ -270,10 +283,20 @@ struct Fixture {
 
 fn fixture(provider: &Arc<dyn Provider>, t: &Tenant) -> Fixture {
     let caps = provider.capabilities();
-    let specs = samples::standard_stack()
+    let mut specs: Vec<(ResourceKey, ResourceSpec)> = samples::standard_stack()
         .into_iter()
         .filter(|(_, spec)| caps.supports(spec))
         .collect();
+    // A provider that lacks some kinds gets a stack without references to them.
+    let present: BTreeSet<ResourceKey> = specs.iter().map(|(k, _)| k.clone()).collect();
+    for (_, spec) in &mut specs {
+        if let ResourceSpec::Workload(w) = spec {
+            w.consumes.retain(|k| present.contains(k));
+            if w.registry.as_ref().is_some_and(|r| !present.contains(r)) {
+                w.registry = None;
+            }
+        }
+    }
     Fixture {
         t: t.clone(),
         specs,
@@ -309,6 +332,7 @@ async fn drive(
 ) -> Result<Observed, ProviderError> {
     let mut current = first;
     for _ in 0..MAX_POLLS {
+        pause().await;
         if current.status.is_terminal() {
             return Ok(current);
         }
@@ -358,6 +382,7 @@ async fn delete_and_wait(
     let r = ResourceRef::from_key(key.clone());
     session.delete(&r, &t.op()).await?;
     for _ in 0..MAX_POLLS {
+        pause().await;
         if session.observe(&r, &t.op()).await?.is_none() {
             return Ok(());
         }
@@ -593,6 +618,7 @@ async fn prv_006(h: &dyn ProviderHarness) -> Case {
         s.delete(&r, &t.op()).await?; // idempotent
         let mut gone = false;
         for _ in 0..MAX_POLLS {
+            pause().await;
             if s.observe(&r, &t.op()).await?.is_none() {
                 gone = true;
                 break;
@@ -997,6 +1023,7 @@ async fn prv_015(h: &dyn ProviderHarness) -> Case {
         s2.delete(&r, &t.op()).await?;
         let mut gone = false;
         for _ in 0..MAX_POLLS {
+            pause().await;
             if s2.observe(&r, &t.op()).await?.is_none() {
                 gone = true;
                 break;
