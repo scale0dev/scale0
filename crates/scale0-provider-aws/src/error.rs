@@ -158,12 +158,20 @@ where
     let (kind, detail) = match err {
         SdkError::TimeoutError(_) => (ErrorKind::Timeout, "request timed out".to_string()),
         SdkError::DispatchFailure(d) => {
-            // A connect timeout is a network blip, not an exhausted operation deadline.
-            let _ = d;
-            (
-                ErrorKind::Transient,
-                "could not reach the service".to_string(),
-            )
+            // Failing to obtain credentials (a role that cannot be assumed) is an auth problem,
+            // not a network blip; a connect timeout is a blip, not an exhausted deadline.
+            let text = format!("{d:?}").to_ascii_lowercase();
+            if d.is_user() || text.contains("credentials") || text.contains("assumerole") {
+                (
+                    ErrorKind::Unauthenticated,
+                    "credentials could not be obtained".to_string(),
+                )
+            } else {
+                (
+                    ErrorKind::Transient,
+                    "could not reach the service".to_string(),
+                )
+            }
         }
         SdkError::ResponseError(_) => (ErrorKind::Transient, "unreadable response".to_string()),
         SdkError::ConstructionFailure(_) => (ErrorKind::InvalidSpec, "invalid request".to_string()),

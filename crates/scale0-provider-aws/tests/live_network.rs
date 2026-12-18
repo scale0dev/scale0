@@ -20,24 +20,25 @@ async fn network_and_registry_converge_and_leave_nothing() {
 
     let nk = ResourceKey::new(ResourceKind::Network, "net");
     let rk = ResourceKey::new(ResourceKind::Registry, "images");
-    let mut ops = Vec::new();
-    ops.push((
-        nk.clone(),
-        ResourceSpec::Network(NetworkSpec {
-            name: "net".into(),
-            cidr: None,
-            shared: false,
-            adopt: None,
-            multi_zone: true,
-        }),
-    ));
-    ops.push((
-        rk.clone(),
-        ResourceSpec::Registry(RegistrySpec {
-            name: "images".into(),
-            keep_last: 5,
-        }),
-    ));
+    let ops = vec![
+        (
+            nk.clone(),
+            ResourceSpec::Network(NetworkSpec {
+                name: "net".into(),
+                cidr: None,
+                shared: false,
+                adopt: None,
+                multi_zone: true,
+            }),
+        ),
+        (
+            rk.clone(),
+            ResourceSpec::Registry(RegistrySpec {
+                name: "images".into(),
+                keep_last: 5,
+            }),
+        ),
+    ];
     let scope = DiscoveryScope {
         org_id: op.marker.org_id.clone(),
         stack_id: Some(op.marker.stack_id.clone()),

@@ -105,7 +105,7 @@ pub async fn bind(conn: &Connection, op: &OpContext) -> Result<Bound, ProviderEr
                 .external_id(external_id.clone())
                 .session_name(format!(
                     "scale0-{}",
-                    &op.trace.op_id.chars().take(24).collect::<String>()
+                    op.trace.op_id.chars().take(24).collect::<String>()
                 ))
                 .region(Region::new(region.clone()))
                 .configure(&base)

@@ -132,8 +132,16 @@ impl AwsProvider {
         let bound = bind(conn, op).await?;
         bound.gate.set_fault_hook(self.opts.fault_hook.clone());
         bound.gate.share_latency(self.opts.latency_us.clone());
+        tracing::info!(
+            provider = AWS_PROVIDER_ID,
+            stack_id = %op.trace.stack_id,
+            region = %op.trace.region,
+            op_id = %op.trace.op_id,
+            "connected"
+        );
         Ok(AwsSession {
             bound,
+            org: op.marker.org_id.clone(),
             caps: self.caps.clone(),
             opts: self.opts.clone(),
         })
@@ -177,6 +185,8 @@ impl Provider for AwsProvider {
 
 pub struct AwsSession {
     bound: Bound,
+    /// The organization this session was opened for; discovery never crosses it (PRV-018).
+    org: scale0_provider_sdk::OrgId,
     caps: Arc<Capabilities>,
     opts: Arc<AwsOptions>,
 }
@@ -329,6 +339,14 @@ impl Session for AwsSession {
         if let Err(m) = self.caps.check(&req.spec) {
             return Err(ProviderError::new(ErrorKind::Unsupported, m).for_resource(&req.key));
         }
+        tracing::info!(
+            provider = AWS_PROVIDER_ID,
+            stack_id = %op.trace.stack_id,
+            region = %op.trace.region,
+            op_id = %op.trace.op_id,
+            resource = %req.key,
+            "apply"
+        );
         let scope = Scope::of(&op.marker, &req.key);
         let r = match &req.spec {
             ResourceSpec::Network(n) => Box::pin(network::apply(b, op, &scope, req, n)).await,
@@ -379,6 +397,14 @@ impl Session for AwsSession {
         scope: &DiscoveryScope,
         op: &OpContext,
     ) -> Result<Vec<Discovered>, ProviderError> {
+        if scope.org_id != self.org {
+            return Err(ProviderError::new(
+                ErrorKind::PermissionDenied {
+                    missing: vec!["scale0:DiscoverOtherTenant".into()],
+                },
+                "session is scoped to a different organization",
+            ));
+        }
         let mut found = Box::pin(discover::discover(&self.bound, op, scope)).await?;
         found.extend(Box::pin(chanres::discover(&self.bound, op, &self.opts, scope)).await?);
         Ok(dedupe(found))

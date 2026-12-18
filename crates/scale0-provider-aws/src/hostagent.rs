@@ -451,7 +451,7 @@ fn op_for(cfg: &HostConfig, token: &str) -> OpContext {
             stack_id: cfg.stack_id.clone(),
             provider: "aws-host".into(),
             region: cfg.region.clone(),
-            op_id: format!("agent-{}", &token.chars().take(12).collect::<String>()),
+            op_id: format!("agent-{}", token.chars().take(12).collect::<String>()),
         },
         marker: MarkerBase {
             org_id: OrgId::new(cfg.org_id.clone()),

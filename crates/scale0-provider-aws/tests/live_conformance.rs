@@ -18,7 +18,17 @@ async fn aws_provider_passes_every_requirement_live() {
     for r in &report.results {
         eprintln!("{} {:?}", r.id, r.outcome);
     }
-    let skipped: Vec<_> = report.skipped().iter().map(|r| r.id).collect();
+    // A requirement for a capability the provider does not declare (adopt, shared networks)
+    // is not applicable; anything else skipped means the live harness is incomplete.
+    let skipped: Vec<_> = report
+        .skipped()
+        .iter()
+        .filter(|r| match &r.outcome {
+            scale0_provider_conformance::Outcome::Skip(why) => !why.contains("does not declare"),
+            _ => true,
+        })
+        .map(|r| r.id)
+        .collect();
     assert!(
         skipped.is_empty(),
         "nothing may be skipped live: {skipped:?}"

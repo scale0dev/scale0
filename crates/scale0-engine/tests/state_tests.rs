@@ -3,11 +3,10 @@
 
 use scale0_engine::backend_suite::{self, SuiteOptions};
 use scale0_engine::{
-    LocalFileBackend, LockHolder, MemoryBackend, StackState, StateBackend, StateError, StateId,
+    LocalFileBackend, MemoryBackend, StackState, StateBackend, StateError, StateId,
 };
 use scale0_provider_sdk::{OrgId, ProviderId, StackId};
 use std::sync::Arc;
-use time::OffsetDateTime;
 
 fn st() -> StackState {
     StackState::empty(
