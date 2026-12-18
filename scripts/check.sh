@@ -8,6 +8,7 @@ step() { printf '\n==> %s\n' "$*"; }
 
 step "fmt";        cargo fmt --all --check
 step "clippy";     cargo clippy --workspace --all-targets -- -D warnings
+step "pebble";     ./scripts/fetch-pebble.sh
 step "test";       cargo test --workspace
 step "doc tests";  cargo test --workspace --doc
 if [ "${DENY_OFFLINE:-0}" = "1" ]; then

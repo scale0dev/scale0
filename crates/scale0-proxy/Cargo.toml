@@ -14,15 +14,20 @@ futures-util = { workspace = true }
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["server", "client", "http1", "http2"] }
 hyper-util = { version = "0.1.22", features = ["server-auto", "client-legacy", "http1", "http2", "tokio", "service"] }
+instant-acme = "0.8.6"
+rustls = "0.23.49"
+rustls-pki-types = { version = "1.16.0", features = ["std"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util"] }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util", "fs"] }
+tokio-rustls = "0.26.6"
 tokio-util = { workspace = true }
 tower = { version = "0.5.3", default-features = false }
 tracing = { workspace = true }
 
 [dev-dependencies]
+tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "test-util", "time", "net", "io-util"] }
 
 [lints]

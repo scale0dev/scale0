@@ -184,6 +184,60 @@ impl Proxy {
         }
     }
 
+    /// Accept TLS connections on `listener`, choosing certificates by SNI, until `cancel` fires.
+    ///
+    /// # Errors
+    /// When the TLS configuration cannot be built.
+    pub async fn serve_tls(
+        &self,
+        listener: TcpListener,
+        resolver: Arc<crate::tls::SniResolver>,
+        cancel: CancellationToken,
+    ) -> Result<(), crate::tls::TlsError> {
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(resolver.server_config()?));
+        loop {
+            let (stream, peer) = tokio::select! {
+                () = cancel.cancelled() => return Ok(()),
+                r = listener.accept() => match r {
+                    Ok(v) => v,
+                    Err(e) => {
+                        tracing::warn!(error = %e, "accept failed");
+                        continue;
+                    }
+                },
+            };
+            let svc = self.connection_service(Some(peer.ip()), true);
+            let acceptor = acceptor.clone();
+            let cancel = cancel.clone();
+            tokio::spawn(async move {
+                let tls =
+                    match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream))
+                        .await
+                    {
+                        Ok(Ok(s)) => s,
+                        Ok(Err(e)) => {
+                            tracing::debug!(error = %e, "tls handshake failed");
+                            return;
+                        }
+                        Err(_) => return,
+                    };
+                let builder = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
+                let conn = builder.serve_connection_with_upgrades(
+                    TokioIo::new(tls),
+                    TowerToHyperService::new(svc),
+                );
+                tokio::select! {
+                    () = cancel.cancelled() => {}
+                    r = conn => {
+                        if let Err(e) = r {
+                            tracing::debug!(error = %e, "connection ended");
+                        }
+                    }
+                }
+            });
+        }
+    }
+
     async fn handle(
         &self,
         req: Request<Incoming>,
@@ -283,8 +337,13 @@ impl Proxy {
             let out = build_request(&parts, addr, body, peer, tls, &original_host);
             match self.inner.client.request(out).await {
                 Ok(resp) => return finish(resp, guard),
-                Err(e) if e.is_connect() && replay.is_some() && attempts < 2 => {
-                    // The container died behind our back: forget it and wake it again.
+                Err(e)
+                    if replay.is_some()
+                        && attempts < 2
+                        && (e.is_connect() || parts.method.is_idempotent()) =>
+                {
+                    // The container died behind our back (or reset the connection before answering
+                    // a request that is safe to repeat): forget it and wake it again.
                     service.mark_unreachable(addr);
                 }
                 Err(e) => {

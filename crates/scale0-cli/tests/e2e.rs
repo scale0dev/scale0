@@ -254,3 +254,53 @@ fn cli_010_generated_passwords_never_appear_in_output_or_local_files() {
     }
     assert!(!seen.is_empty() && !files.is_empty());
 }
+
+/// RT-011: the runtime keeps no state; killing it mid-run and starting a new one rebuilds
+/// routes and service states from container labels, with no manual step.
+#[test]
+fn rt_011_killed_runtime_is_rebuilt_from_labels() {
+    require_docker();
+    let (_t, dir) = temp_project();
+    web_project(&dir, "60s", "");
+    let _c = Cleanup(dir.clone());
+    assert_eq!(scale0(&dir, &["up", "--quiet"]).code, 0);
+    let addr = proxy_addr(&dir);
+    assert_eq!(http_get(&addr, "web.localhost").0, 200);
+    assert_eq!(service_state(&dir, "web"), "awake");
+    let pid = runtime_json(&dir).unwrap()["pid"].as_u64().unwrap();
+
+    // Kill the runtime without any cleanup (the pid is the one our own `up` recorded).
+    #[cfg(windows)]
+    let killed = Command::new("taskkill")
+        .args(["/PID", &pid.to_string(), "/F"])
+        .output()
+        .unwrap();
+    #[cfg(unix)]
+    let killed = Command::new("kill")
+        .args(["-9", &pid.to_string()])
+        .output()
+        .unwrap();
+    assert!(killed.status.success());
+    assert!(wait_until(10, || !process_alive(pid)));
+    // The container is still running: nothing was lost with the process.
+    assert_eq!(service_state(&dir, "web"), "awake");
+    assert!(TcpStreamProbe::refused(&addr));
+
+    // `up` is idempotent and brings a new runtime that knows the running service.
+    assert_eq!(scale0(&dir, &["up", "--quiet"]).code, 0);
+    let new_pid = runtime_json(&dir).unwrap()["pid"].as_u64().unwrap();
+    assert_ne!(new_pid, pid);
+    let (status, body) = http_get(&proxy_addr(&dir), "web.localhost");
+    assert_eq!((status, body.trim()), (200, "hello"));
+    assert_eq!(service_state(&dir, "web"), "awake");
+    assert_eq!(scale0(&dir, &["down", "--yes", "--quiet"]).code, 0);
+}
+
+struct TcpStreamProbe;
+
+impl TcpStreamProbe {
+    fn refused(addr: &str) -> bool {
+        std::net::TcpStream::connect_timeout(&addr.parse().unwrap(), Duration::from_secs(1))
+            .is_err()
+    }
+}
