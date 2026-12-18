@@ -82,8 +82,11 @@ impl StackConfig {
     pub fn from_toml(raw: &str) -> Result<Self, CoreError> {
         let cfg: Self = toml::from_str(raw).map_err(|e| CoreError::InvalidConfig(e.to_string()))?;
         if cfg.name.trim().is_empty() {
-            return Err(CoreError::InvalidConfig("stack name cannot be empty".into()));
+            return Err(CoreError::InvalidConfig(
+                "stack name cannot be empty".into(),
+            ));
         }
+        tracing::debug!(stack = %cfg.name, "parsed scale0.toml");
         Ok(cfg)
     }
 }
@@ -107,7 +110,11 @@ pub struct DeploySummary {
 pub trait Provider: Send + Sync {
     fn name(&self) -> &'static str;
     async fn validate_credentials(&self, ctx: &ProviderContext) -> Result<(), CoreError>;
-    async fn deploy_stack(&self, ctx: &ProviderContext, cfg: &StackConfig) -> Result<DeploySummary, CoreError>;
+    async fn deploy_stack(
+        &self,
+        ctx: &ProviderContext,
+        cfg: &StackConfig,
+    ) -> Result<DeploySummary, CoreError>;
     async fn destroy_stack(&self, ctx: &ProviderContext) -> Result<(), CoreError>;
 }
 
@@ -125,7 +132,11 @@ mod tests {
         async fn validate_credentials(&self, _ctx: &ProviderContext) -> Result<(), CoreError> {
             Ok(())
         }
-        async fn deploy_stack(&self, ctx: &ProviderContext, cfg: &StackConfig) -> Result<DeploySummary, CoreError> {
+        async fn deploy_stack(
+            &self,
+            ctx: &ProviderContext,
+            cfg: &StackConfig,
+        ) -> Result<DeploySummary, CoreError> {
             Ok(DeploySummary {
                 stack_id: ctx.stack_id.clone(),
                 live_url: Some(format!("https://{}.scale0.app", cfg.name)),
@@ -155,5 +166,7 @@ mod tests {
             assert_eq!(cfg.mode, StackMode::Eco);
             assert!(cfg.services.contains_key("api"));
         }
+        let provider = MockProvider;
+        assert_eq!(provider.name(), "mock");
     }
 }

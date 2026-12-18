@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: scale0 BYOK Cross-Account IAM Role (STS AssumeRole with ExternalId)
+Description: scale0 BYOK Cross-Account IAM Role (Least-Privilege STS AssumeRole with ExternalId)
 
 Parameters:
   Scale0ControlPlaneAccountId:
@@ -24,8 +24,100 @@ Resources:
             Condition:
               StringEquals:
                 "sts:ExternalId": !Ref ExternalId
-      ManagedPolicyArns:
-        - "arn:aws:iam::aws:policy/PowerUserAccess"
+      Policies:
+        - PolicyName: Scale0ProvisioningPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadDescribeAndQuotas
+                Effect: Allow
+                Action:
+                  - "ec2:Describe*"
+                  - "ecs:Describe*"
+                  - "ecs:List*"
+                  - "ecr:Describe*"
+                  - "ecr:GetAuthorizationToken"
+                  - "elasticloadbalancing:Describe*"
+                  - "rds:Describe*"
+                  - "elasticache:Describe*"
+                  - "s3:ListBucket"
+                  - "s3:GetBucket*"
+                  - "acm:ListCertificates"
+                  - "acm:DescribeCertificate"
+                  - "logs:Describe*"
+                  - "logs:FilterLogEvents"
+                  - "logs:GetLogEvents"
+                  - "servicequotas:GetServiceQuota"
+                  - "servicequotas:ListServiceQuotas"
+                  - "ce:GetCostAndUsage"
+                  - "sts:GetCallerIdentity"
+                  - "route53:List*"
+                  - "route53:GetChange"
+                  - "servicediscovery:List*"
+                  - "servicediscovery:Get*"
+                Resource: "*"
+              - Sid: CreateScale0TaggedResources
+                Effect: Allow
+                Action:
+                  - "ec2:CreateVpc"
+                  - "ec2:CreateSubnet"
+                  - "ec2:CreateSecurityGroup"
+                  - "ec2:CreateInternetGateway"
+                  - "ec2:CreateRouteTable"
+                  - "ec2:AllocateAddress"
+                  - "ec2:CreateNatGateway"
+                  - "ec2:CreateVolume"
+                  - "ec2:RunInstances"
+                  - "ec2:CreateTags"
+                  - "ecs:CreateCluster"
+                  - "ecs:CreateService"
+                  - "ecs:RegisterTaskDefinition"
+                  - "ecr:CreateRepository"
+                  - "rds:CreateDBInstance"
+                  - "elasticache:CreateCacheCluster"
+                  - "elasticloadbalancing:CreateLoadBalancer"
+                  - "elasticloadbalancing:CreateTargetGroup"
+                  - "acm:RequestCertificate"
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "aws:RequestTag/scale0:managed": "true"
+              - Sid: MutateAndDeleteScale0ManagedResources
+                Effect: Allow
+                Action:
+                  - "ec2:TerminateInstances"
+                  - "ec2:StopInstances"
+                  - "ec2:StartInstances"
+                  - "ec2:DeleteSecurityGroup"
+                  - "ec2:DeleteSubnet"
+                  - "ec2:DeleteVpc"
+                  - "ec2:ReleaseAddress"
+                  - "ec2:DeleteNatGateway"
+                  - "ec2:DeleteVolume"
+                  - "ec2:AuthorizeSecurityGroupIngress"
+                  - "ec2:RevokeSecurityGroupIngress"
+                  - "ecs:UpdateService"
+                  - "ecs:DeleteService"
+                  - "ecs:DeleteCluster"
+                  - "ecr:PutLifecyclePolicy"
+                  - "ecr:DeleteRepository"
+                  - "rds:DeleteDBInstance"
+                  - "rds:ModifyDBInstance"
+                  - "elasticloadbalancing:DeleteLoadBalancer"
+                  - "elasticloadbalancing:DeleteTargetGroup"
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "aws:ResourceTag/scale0:managed": "true"
+              - Sid: PassScale0TaskRolesOnly
+                Effect: Allow
+                Action: "iam:PassRole"
+                Resource: !Sub "arn:aws:iam::${AWS::AccountId}:role/scale0-task-*"
+                Condition:
+                  StringEquals:
+                    "iam:PassedToService":
+                      - "ecs-tasks.amazonaws.com"
+                      - "ec2.amazonaws.com"
 Outputs:
   RoleArn:
     Value: !GetAtt Scale0ControlPlaneRole.Arn

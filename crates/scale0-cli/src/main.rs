@@ -1,7 +1,11 @@
 use clap::{Parser, Subcommand};
 
 #[derive(Parser)]
-#[command(name = "scale0", version, about = "Full-stack cloud that scales to zero. Your cloud or ours.")]
+#[command(
+    name = "scale0",
+    version,
+    about = "Full-stack cloud that scales to zero. Your cloud or ours."
+)]
 struct Cli {
     /// Emit machine-readable JSON output for CI & AI agents
     #[arg(long, global = true)]
@@ -57,7 +61,9 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Commands::Login => println!("Open https://app.scale0.sh/device to authorize CLI."),
         Commands::Connect { provider } => println!("Connecting provider: {provider}"),
-        Commands::Init { template } => println!("Initializing scale0.toml (template: {:?})", template),
+        Commands::Init { template } => {
+            println!("Initializing scale0.toml (template: {:?})", template)
+        }
         Commands::Up { env, force } => println!("Deploying env={env} force={force}"),
         Commands::Down { env, force } => println!("Destroying env={env} force={force}"),
         Commands::Dev { remote } => println!("Starting scale0 dev (remote={remote})"),

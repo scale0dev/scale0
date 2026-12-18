@@ -27,7 +27,11 @@ impl Provider for AwsProvider {
         Ok(())
     }
 
-    async fn deploy_stack(&self, ctx: &ProviderContext, cfg: &StackConfig) -> Result<DeploySummary, CoreError> {
+    async fn deploy_stack(
+        &self,
+        ctx: &ProviderContext,
+        cfg: &StackConfig,
+    ) -> Result<DeploySummary, CoreError> {
         tracing::info!(stack = %cfg.name, region = %ctx.region, "planning AWS BYOK stack deployment");
         Ok(DeploySummary {
             stack_id: ctx.stack_id.clone(),
