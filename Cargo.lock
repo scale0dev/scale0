@@ -2472,6 +2472,8 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",
+ "serde",
+ "serde_json",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -2659,11 +2661,22 @@ name = "scale0-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bollard",
+ "chrono",
  "clap",
+ "futures-util",
+ "reqwest",
+ "scale0-agent",
  "scale0-core",
  "scale0-mcp",
  "scale0-provider-aws",
+ "scale0-provider-docker",
+ "scale0-proxy",
+ "serde",
+ "serde_json",
  "tokio",
+ "tokio-util",
+ "toml",
  "tracing",
  "tracing-subscriber",
 ]
@@ -2694,10 +2707,15 @@ dependencies = [
 name = "scale0-mcp"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "scale0-agent",
  "scale0-core",
+ "scale0-provider-docker",
  "serde",
  "serde_json",
+ "thiserror",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
