@@ -37,6 +37,7 @@ struct Engine {
     volumes: BTreeMap<String, ObjInfo>,
     images: BTreeMap<String, ObjInfo>,
     external_images: BTreeSet<String>,
+    logs: BTreeMap<String, Vec<String>>,
     next_id: u64,
     next_port: u16,
     mutations: u64,
@@ -90,6 +91,15 @@ impl MemoryBackend {
     /// Install (or clear) the fault hook.
     pub fn set_fault_hook(&self, hook: Option<FaultHook>) {
         *lock(&self.inner.hook) = hook;
+    }
+
+    /// Append a line to a container's output.
+    pub fn push_log(&self, name: &str, line: &str) {
+        lock(&self.inner.engine)
+            .logs
+            .entry(name.to_string())
+            .or_default()
+            .push(line.to_string());
     }
 
     /// Pretend the engine is not running.
@@ -498,6 +508,25 @@ impl ContainerBackend for MemoryBackend {
                 .map(|c| c.spec.env.clone())
                 .ok_or_else(|| BackendError::NotFound(format!("container {name}")))
         })
+    }
+
+    async fn logs(
+        &self,
+        name: &str,
+        tail: usize,
+        _follow: bool,
+    ) -> Result<crate::backend::LogStream, BackendError> {
+        self.pause().await;
+        let lines = self.run(|e| {
+            if !e.containers.contains_key(name) {
+                return Err(BackendError::NotFound(format!("container {name}")));
+            }
+            Ok(e.logs.get(name).cloned().unwrap_or_default())
+        })?;
+        let start = lines.len().saturating_sub(tail);
+        let out: Vec<Result<String, BackendError>> =
+            lines[start..].iter().cloned().map(Ok).collect();
+        Ok(Box::pin(futures_util::stream::iter(out)))
     }
 
     fn mutations(&self) -> u64 {

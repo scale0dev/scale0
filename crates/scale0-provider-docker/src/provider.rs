@@ -38,7 +38,7 @@ pub struct DockerConfig {
     pub context_root: PathBuf,
     /// Seconds a container gets to stop gracefully.
     pub stop_grace_secs: u64,
-    /// Measured cold-start class (DOK-011). `Seconds` until proven otherwise.
+    /// Measured cold-start class (DOK-011): `SubSecond`, p95 192 ms over 30 wakes (docs/progress/M2.md).
     pub cold_start: ColdStartClass,
 }
 
@@ -47,7 +47,7 @@ impl Default for DockerConfig {
         Self {
             context_root: PathBuf::from("."),
             stop_grace_secs: 10,
-            cold_start: ColdStartClass::Seconds,
+            cold_start: ColdStartClass::SubSecond,
         }
     }
 }

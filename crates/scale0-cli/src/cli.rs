@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Command line definition.
+
+use clap::{Args, Parser, Subcommand};
+use std::path::PathBuf;
+
+/// scale0: a zero-ops platform that scales to zero.
+#[derive(Debug, Parser)]
+#[command(name = "scale0", version, about)]
+pub struct Cli {
+    #[command(flatten)]
+    pub global: Global,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Flags shared by every command.
+#[derive(Debug, Clone, Args)]
+pub struct Global {
+    /// Print exactly one JSON document on stdout.
+    #[arg(long, global = true)]
+    pub json: bool,
+    /// Path of scale0.toml (default: ./scale0.toml).
+    #[arg(long, global = true, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+    /// Environment to operate on.
+    #[arg(long, global = true, default_value = "default")]
+    pub env: String,
+    /// No progress output on stderr.
+    #[arg(long, short, global = true)]
+    pub quiet: bool,
+    /// Accepted for compatibility; output is never coloured.
+    #[arg(long, global = true)]
+    pub no_color: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Write a scale0.toml for this project.
+    Init {
+        /// Overwrite an existing scale0.toml.
+        #[arg(long)]
+        force: bool,
+        /// Project template (reserved; only `auto` exists).
+        #[arg(long, default_value = "auto")]
+        template: String,
+    },
+    /// Show what `up` would change, without changing anything.
+    Plan,
+    /// Converge the environment to scale0.toml and start the local runtime.
+    Up {
+        /// Plan digest approving destructive changes on a prod environment.
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    /// Destroy the environment and stop the local runtime.
+    Down {
+        /// Skip the interactive question (not accepted as confirmation on prod).
+        #[arg(long, short)]
+        yes: bool,
+        /// Confirmation token (`destroy:<stack>:<env>`), required on prod.
+        #[arg(long)]
+        confirm: Option<String>,
+    },
+    /// List services and whether they are awake or sleeping.
+    Ps,
+    /// Show container logs (works while a service sleeps).
+    Logs {
+        /// Service name; all services when omitted.
+        service: Option<String>,
+        /// Keep streaming new output.
+        #[arg(long, short)]
+        follow: bool,
+        /// Lines from the end of each log.
+        #[arg(long, default_value_t = 100)]
+        tail: usize,
+    },
+    /// `up`, then stream logs until Ctrl-C (containers stay; `down` removes them).
+    Dev,
+    /// The long-running agent + proxy process (started by `up`).
+    #[command(hide = true)]
+    Runtime {
+        #[arg(long)]
+        project: PathBuf,
+        #[arg(long)]
+        env: String,
+    },
+}

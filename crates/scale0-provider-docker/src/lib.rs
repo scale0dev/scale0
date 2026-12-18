@@ -8,7 +8,7 @@ pub mod memory;
 pub mod names;
 mod provider;
 
-pub use backend::{BackendError, ContainerBackend};
+pub use backend::{BackendError, ContainerBackend, LogStream};
 pub use engine::BollardBackend;
 pub use memory::{Fault, FaultHook, MemoryBackend};
 pub use provider::{

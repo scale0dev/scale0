@@ -1,0 +1,21 @@
+[package]
+name = "scale0-detach"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+description = "Spawn a background process without leaking the caller's stdio pipes (Windows handle inheritance)"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+# Deliberately no `[lints] workspace = true`: this is the single crate that needs `unsafe`, for
+# one documented Win32 call. Everything else in the workspace forbids it.
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"

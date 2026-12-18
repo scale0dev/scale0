@@ -88,7 +88,7 @@ impl BollardBackend {
     /// # Errors
     /// When the client cannot be constructed.
     pub fn connect() -> Result<Self, BackendError> {
-        let docker = Docker::connect_with_local_defaults().map_err(classify)?;
+        let docker = Docker::connect_with_defaults().map_err(classify)?;
         Ok(Self {
             docker,
             mutations: AtomicU64::new(0),
@@ -576,6 +576,27 @@ impl ContainerBackend for BollardBackend {
                     .map(|(k, v)| (k.to_string(), v.to_string()))
             })
             .collect())
+    }
+
+    async fn logs(
+        &self,
+        name: &str,
+        tail: usize,
+        follow: bool,
+    ) -> Result<crate::backend::LogStream, BackendError> {
+        let opts = bollard::query_parameters::LogsOptionsBuilder::new()
+            .stdout(true)
+            .stderr(true)
+            .follow(follow)
+            .tail(&tail.to_string())
+            .build();
+        let stream = self.docker.logs(name, Some(opts)).map(|item| match item {
+            Ok(out) => Ok(String::from_utf8_lossy(&out.into_bytes())
+                .trim_end_matches(['\n', '\r'])
+                .to_string()),
+            Err(e) => Err(classify(e)),
+        });
+        Ok(Box::pin(stream))
     }
 
     fn mutations(&self) -> u64 {

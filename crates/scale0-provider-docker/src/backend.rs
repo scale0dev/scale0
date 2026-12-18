@@ -110,6 +110,9 @@ pub enum BackendError {
     Provider(scale0_provider_sdk::ProviderError),
 }
 
+/// A stream of log lines.
+pub type LogStream = futures_util::stream::BoxStream<'static, Result<String, BackendError>>;
+
 /// Label equality filter. An empty value matches objects that have the key at all.
 pub type Filter<'a> = &'a [(&'a str, &'a str)];
 
@@ -154,6 +157,10 @@ pub trait ContainerBackend: Send + Sync {
 
     /// The environment of a container (used to wire consumers to stores; never logged).
     async fn container_env(&self, name: &str) -> Result<BTreeMap<String, String>, BackendError>;
+
+    /// Recent output of a container (stdout and stderr), oldest first. With `follow` the stream
+    /// stays open for new output. Works on stopped containers.
+    async fn logs(&self, name: &str, tail: usize, follow: bool) -> Result<LogStream, BackendError>;
 
     /// Number of state-changing calls so far.
     fn mutations(&self) -> u64;
