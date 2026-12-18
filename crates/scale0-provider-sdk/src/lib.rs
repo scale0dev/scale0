@@ -1,14 +1,34 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! `scale0-provider-sdk`: the provider contract every cloud implements.
+//!
+//! See `docs/engineering/01-provider-contract.md` and ADR-0013. This crate has no cloud
+//! vocabulary and no I/O; providers depend on it, never the reverse.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod capabilities;
+pub mod context;
+pub mod error;
+pub mod ids;
+pub mod marker;
+pub mod observed;
+pub mod provider;
+pub mod secret;
+pub mod spec;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use capabilities::{
+    Branching, Capabilities, ColdStartClass, GpuSupport, IngressSupport, NetworkSupport,
+    OwnershipMode, ScaleToZero, StoreSupport,
+};
+pub use context::{AuthSpec, Connection, OpContext, TraceFields};
+pub use error::{BoxedError, ErrorKind, ProviderError, RetryHint};
+pub use ids::{OrgId, ProviderId, ResourceKey, ResourceKind, StackId};
+pub use marker::{MANAGED_BY, MarkerBase, OwnershipMarker};
+pub use observed::{Observed, Outputs, ProviderData, Status};
+pub use provider::{
+    API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Confidence, CostEstimate,
+    CostLine, CostRequest, Discovered, DiscoveryScope, Lifecycle, PreflightCheck, PreflightReport,
+    PreflightRequest, Provider, ResourceRef, Session,
+};
+pub use secret::{GeneratedSecret, SecretRef, SecretValue};
+pub use spec::{
+    Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, RegistrySpec, ResourceSpec,
+    StorePlacement, StoreSpec, VolumeMount, VolumeSpec, WorkloadSpec,
+};
