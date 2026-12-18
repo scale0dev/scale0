@@ -611,16 +611,20 @@ impl DockerSession {
                 self.be(op, self.backend.ensure_image(reference)).await?;
                 Ok((reference.clone(), false))
             }
-            ImageSource::Build { context } => {
+            ImageSource::Build { context, digest } => {
                 let dir = self.config.context_root.join(context);
-                let hash = op
-                    .guard(async {
+                // The engine normally supplies the digest (ADR-0021); hash locally otherwise.
+                let hash = if digest.len() >= 12 {
+                    digest.clone()
+                } else {
+                    op.guard(async {
                         hash_context(dir.clone())
                             .await
                             .map_err(|e| ProviderError::new(ErrorKind::InvalidSpec, e))
                     })
                     .await
-                    .map_err(|e| e.for_resource(&req.key))?;
+                    .map_err(|e| e.for_resource(&req.key))?
+                };
                 let scope = Scope::of(&op.marker);
                 let tag = scope.image(&req.key, &hash[..12]);
                 let present = self.be(op, self.backend.get(ObjKind::Image, &tag)).await?;

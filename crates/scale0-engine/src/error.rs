@@ -99,6 +99,9 @@ pub enum EngineError {
     /// Destroy finished with objects left behind.
     #[error("destroy left {} cloud object(s) behind", .0.leaked.len())]
     Leak(LeakReport),
+    /// A build context could not be read.
+    #[error("{0}")]
+    BuildContext(String),
     /// The run was cancelled.
     #[error("operation cancelled")]
     Cancelled,

@@ -290,6 +290,11 @@ pub fn expand(
         let image = match (&w.build, &w.image) {
             (Some(context), _) => ImageSource::Build {
                 context: context.clone(),
+                digest: stack
+                    .build_digests
+                    .get(context)
+                    .cloned()
+                    .unwrap_or_default(),
             },
             (None, Some(reference)) => ImageSource::Image {
                 reference: reference.clone(),

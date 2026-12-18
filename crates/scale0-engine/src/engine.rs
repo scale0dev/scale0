@@ -39,6 +39,8 @@ pub struct EngineConfig {
     /// Deadline of every single provider call.
     pub op_timeout: Duration,
     pub lock_ttl: Duration,
+    /// Project directory build contexts are relative to. `None` disables context digests.
+    pub project_root: Option<std::path::PathBuf>,
 }
 
 impl Default for EngineConfig {
@@ -50,6 +52,7 @@ impl Default for EngineConfig {
             max_polls: 150,
             op_timeout: Duration::from_secs(300),
             lock_ttl: Duration::from_secs(900),
+            project_root: None,
         }
     }
 }
@@ -187,6 +190,25 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// A copy of `stack` with build-context digests filled in (ADR-0021).
+    async fn with_digests(&self, stack: &ResolvedStack) -> Result<ResolvedStack, EngineError> {
+        let mut out = stack.clone();
+        let Some(root) = &self.config.project_root else {
+            return Ok(out);
+        };
+        let contexts: Vec<String> = stack
+            .workloads
+            .values()
+            .filter_map(|w| w.build.clone())
+            .collect();
+        if !contexts.is_empty() {
+            out.build_digests = crate::contexts::digest_all(root.clone(), contexts)
+                .await
+                .map_err(EngineError::BuildContext)?;
+        }
+        Ok(out)
+    }
+
     /// Build an engine.
     #[must_use]
     pub fn new(
@@ -210,6 +232,7 @@ impl Engine {
     /// # Errors
     /// Planning or state-loading failures.
     pub async fn plan(&self, t: &Target, stack: &ResolvedStack) -> Result<Plan, EngineError> {
+        let stack = &self.with_digests(stack).await?;
         let state = self.backend.load(&t.state_id()).await?;
         if let Some(s) = &state {
             self.check_provider(s)?;
@@ -233,6 +256,7 @@ impl Engine {
         stack: &ResolvedStack,
         opts: &RunOptions,
     ) -> Result<RunReport, EngineError> {
+        let stack = &self.with_digests(stack).await?;
         let op_id = uuid::Uuid::now_v7().to_string();
         let _lock = self.lock(t, &op_id, "up").await?;
         let state = self.load_or_new(t).await?;

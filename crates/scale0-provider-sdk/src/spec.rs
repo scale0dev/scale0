@@ -157,8 +157,16 @@ pub struct HostSpec {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageSource {
-    Build { context: String },
-    Image { reference: String },
+    /// `digest` is a content hash of the build context (empty when not computed); it makes the
+    /// spec hash change when the sources change (ADR-0021).
+    Build {
+        context: String,
+        #[serde(default)]
+        digest: String,
+    },
+    Image {
+        reference: String,
+    },
 }
 
 /// A volume mounted into a workload.
