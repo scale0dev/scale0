@@ -1,0 +1,3 @@
+# Debug builds of the large AWS SDK futures need more than the 2 MiB default thread stack.
+[env]
+RUST_MIN_STACK = "33554432"

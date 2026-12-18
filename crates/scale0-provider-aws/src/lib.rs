@@ -6,3 +6,12 @@ pub mod error;
 pub mod gate;
 pub mod s3_state;
 pub mod tags;
+pub mod common;
+pub mod network;
+pub mod registry;
+pub mod discover;
+pub mod iam;
+pub mod cost;
+pub mod provider;
+
+pub use provider::{AWS_PROVIDER_ID, AwsOptions, AwsProvider, AwsSession, capabilities};
