@@ -54,6 +54,35 @@ impl ResourceSpec {
         }
     }
 
+    /// Keys of the resources this one depends on (they must be applied first).
+    #[must_use]
+    pub fn dependencies(&self) -> Vec<ResourceKey> {
+        let mut deps = match self {
+            Self::Network(_) | Self::Registry(_) => Vec::new(),
+            Self::Host(h) => vec![h.network.clone()],
+            Self::Workload(w) => {
+                let mut deps = vec![w.network.clone()];
+                deps.extend(w.host.clone());
+                deps.extend(w.registry.clone());
+                deps.extend(w.consumes.iter().cloned());
+                deps.extend(w.volumes.iter().map(|v| v.volume.clone()));
+                deps
+            }
+            Self::Store(s) => {
+                let mut deps = vec![s.network.clone()];
+                if let StorePlacement::OnHost { host } = &s.placement {
+                    deps.push(host.clone());
+                }
+                deps
+            }
+            Self::Volume(v) => vec![v.attach_to.clone()],
+            Self::Ingress(i) => vec![i.target.clone()],
+        };
+        deps.sort();
+        deps.dedup();
+        deps
+    }
+
     /// Whether several stacks may share the resource (reference-counted via the ownership marker).
     #[must_use]
     pub fn is_shared(&self) -> bool {

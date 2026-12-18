@@ -1,14 +1,16 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! `scale0-provider-conformance`: the shared provider test kit (ENG-01 §9).
+//!
+//! * [`FakeCloud`]: in-memory provider that is the executable definition of the contract.
+//! * [`FaultInjector`]: fail or crash at an exact provider call.
+//! * [`ProviderHarness`] and [`run_all`]: the PRV requirement suite every provider must pass.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+pub mod fake;
+pub mod fault;
+pub mod harness;
+pub mod samples;
+pub mod suite;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use fake::{Defect, FAKE_PROVIDER_ID, FakeCloud, FakeConfig, FakeSession, full_capabilities};
+pub use fault::{Decision, FaultInjector, FaultMode, FaultPlan};
+pub use harness::{FakeHarness, ProviderHarness, Scenario};
+pub use suite::{CaseResult, ConformanceReport, Outcome, run_all};
