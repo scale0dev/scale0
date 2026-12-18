@@ -234,7 +234,9 @@ pub fn expand(
     }
 
     let registry_key = key(ResourceKind::Registry, &stack.name);
-    if stack.workloads.values().any(|w| w.build.is_some()) {
+    // A provider without a registry builds images next to the workload instead.
+    let use_registry = caps.registry && stack.workloads.values().any(|w| w.build.is_some());
+    if use_registry {
         out.insert(
             registry_key.clone(),
             ResourceSpec::Registry(RegistrySpec {
@@ -325,7 +327,7 @@ pub fn expand(
                 volumes: mounts,
                 network: net_key.clone(),
                 host: (!prod).then(|| host_for(w.gpu)),
-                registry: w.build.is_some().then(|| registry_key.clone()),
+                registry: (use_registry && w.build.is_some()).then(|| registry_key.clone()),
                 consumes: store_keys.clone(),
             }),
         );
