@@ -8,7 +8,6 @@ use crate::retry::{RetryDecision, RetryPolicy};
 use crate::state::{
     Lifecycle, LockHolder, ResourceRecord, StackState, StateBackend, StateId, StoredError,
 };
-use chrono::Utc;
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
@@ -21,6 +20,7 @@ use scale0_spec::{ResolvedStack, StackMode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
+use time::OffsetDateTime;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -530,7 +530,7 @@ impl Engine {
             op_id: op_id.to_string(),
             operation: operation.to_string(),
             pid: std::process::id(),
-            acquired_at: Utc::now(),
+            acquired_at: OffsetDateTime::now_utc(),
         };
         Ok(self
             .backend
@@ -698,7 +698,7 @@ impl Run<'_> {
     async fn mutate<R>(&self, f: impl FnOnce(&mut StackState) -> R) -> Result<R, EngineError> {
         let mut g = self.store.lock().await;
         let r = f(&mut g);
-        g.updated_at = Utc::now();
+        g.updated_at = OffsetDateTime::now_utc();
         let expected = g.serial;
         let new = self
             .eng

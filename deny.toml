@@ -1,0 +1,42 @@
+# cargo-deny policy for the public scale0 workspace.
+[graph]
+all-features = false
+
+[advisories]
+# Fetches the RustSec database; CI and the local script run this with network access to the
+# advisory DB only (never to any cloud). Use `--disable-fetch` for fully offline runs.
+ignore = []
+
+[licenses]
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CC0-1.0",
+]
+confidence-threshold = 0.8
+unused-allowed-license = "allow"
+
+# Workspace crates are unpublished; their licenses follow ADR-0019 (owner decision pending).
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+  # Cloud SDKs must never enter this workspace until a provider crate is added and this list is
+# narrowed with `wrappers` (AGENTS.md section 1.2).
+  { crate = "aws-sdk-ec2" },
+  { crate = "aws-config" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

@@ -1,11 +1,11 @@
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
-use chrono::Utc;
 use scale0_engine::{
     LocalFileBackend, LockHolder, MemoryBackend, StackState, StateBackend, StateError, StateId,
 };
 use scale0_provider_sdk::{OrgId, ProviderId, StackId};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 fn st() -> StackState {
     StackState::empty(
@@ -22,7 +22,7 @@ fn holder(op: &str) -> LockHolder {
         op_id: op.into(),
         operation: "up".into(),
         pid: std::process::id(),
-        acquired_at: Utc::now(),
+        acquired_at: OffsetDateTime::now_utc(),
     }
 }
 

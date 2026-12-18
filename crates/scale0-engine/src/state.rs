@@ -2,7 +2,6 @@
 
 use crate::error::StateError;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use scale0_provider_sdk::{
     Observed, OrgId, OwnershipMode, ProviderId, ResourceKey, ResourceSpec, StackId,
 };
@@ -10,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// Current persisted schema version.
 pub const STATE_SCHEMA_VERSION: u32 = 1;
@@ -69,7 +69,8 @@ pub struct StackState {
     /// Monotonic; used for compare-and-swap.
     pub serial: u64,
     pub resources: BTreeMap<ResourceKey, ResourceRecord>,
-    pub updated_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
 }
 
 impl StackState {
@@ -91,7 +92,7 @@ impl StackState {
             region: region.into(),
             serial: 0,
             resources: BTreeMap::new(),
-            updated_at: Utc::now(),
+            updated_at: OffsetDateTime::now_utc(),
         }
     }
 }
@@ -136,7 +137,8 @@ pub struct LockHolder {
     pub op_id: String,
     pub operation: String,
     pub pid: u32,
-    pub acquired_at: DateTime<Utc>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub acquired_at: OffsetDateTime,
 }
 
 impl fmt::Display for LockHolder {

@@ -271,7 +271,7 @@ impl StateBackend for LocalFileBackend {
                         op_id: "unknown".into(),
                         operation: "unknown".into(),
                         pid: 0,
-                        acquired_at: chrono::Utc::now(),
+                        acquired_at: time::OffsetDateTime::now_utc(),
                     });
                     return Err(StateError::Locked(Box::new(other)));
                 }
