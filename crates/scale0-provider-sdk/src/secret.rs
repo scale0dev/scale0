@@ -5,6 +5,11 @@ use std::fmt;
 use zeroize::Zeroize;
 
 /// A secret value. `Debug`/`Display` are redacted; there is intentionally no `Serialize`.
+///
+/// ```compile_fail
+/// fn needs_serialize<T: serde::Serialize>() {}
+/// needs_serialize::<scale0_provider_sdk::SecretValue>();
+/// ```
 pub struct SecretValue(String);
 
 impl SecretValue {

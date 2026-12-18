@@ -884,7 +884,13 @@ impl Session for FakeSession {
             drop(cloud);
             return Self::finish(after, ());
         }
-        let polls = self.cloud.inner.config.deletion_polls;
+        // A shared object whose last owner leaves is invisible to everyone, so it cannot linger
+        // in `Deleting`: remove it at once.
+        let polls = if released {
+            0
+        } else {
+            self.cloud.inner.config.deletion_polls
+        };
         if polls == 0 {
             cloud.objects.remove(&id);
         } else if let Some(o) = cloud.objects.get_mut(&id) {

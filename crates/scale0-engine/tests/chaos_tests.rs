@@ -36,11 +36,11 @@ async fn converge_up(fx: &Fixture, toml: &str, ctx: &str) {
     fx.cloud.faults().revive();
     let mut ok = false;
     for _ in 0..3 {
-        if let Ok(r) = fx.engine().up(&target(), &s, &opts()).await {
-            if r.ok() {
-                ok = true;
-                break;
-            }
+        if let Ok(r) = fx.engine().up(&target(), &s, &opts()).await
+            && r.ok()
+        {
+            ok = true;
+            break;
         }
     }
     assert!(ok, "{ctx}: up did not converge");

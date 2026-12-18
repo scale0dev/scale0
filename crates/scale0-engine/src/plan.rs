@@ -345,8 +345,13 @@ pub fn expand(
     Ok(out)
 }
 
-/// Dependency order (dependencies first), deterministic. Fails on cycles and dangling references.
-fn topo_order(specs: &BTreeMap<ResourceKey, ResourceSpec>) -> Result<Vec<ResourceKey>, PlanError> {
+/// Dependency order (dependencies first), deterministic.
+///
+/// # Errors
+/// [`PlanError::Cycle`] or [`PlanError::MissingDependency`].
+pub fn dependency_order(
+    specs: &BTreeMap<ResourceKey, ResourceSpec>,
+) -> Result<Vec<ResourceKey>, PlanError> {
     let mut remaining: BTreeMap<&ResourceKey, BTreeSet<ResourceKey>> = BTreeMap::new();
     for (k, s) in specs {
         let deps = s.dependencies();
@@ -424,7 +429,7 @@ pub fn plan(
             reason,
         })?;
     }
-    let order = topo_order(&desired)?;
+    let order = dependency_order(&desired)?;
 
     // Effective hashes: spec + dependency hashes, in dependency order.
     let mut hashes: BTreeMap<ResourceKey, String> = BTreeMap::new();
