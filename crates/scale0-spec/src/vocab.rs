@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Portable, cloud-agnostic vocabulary shared by config, the provider contract and the engine.
 //!
 //! Nothing in here may name a cloud, a cloud product, or a cloud-specific identifier.

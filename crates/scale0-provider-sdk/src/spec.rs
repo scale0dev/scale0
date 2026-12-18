@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Desired resource specs: portable intent, no cloud nouns (ENG-01 P1).
 
 use crate::ids::{ResourceKey, ResourceKind};

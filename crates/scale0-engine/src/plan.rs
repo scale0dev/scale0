@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! Planner: config -> desired resource graph -> diff against state (ENG-02 §3).
 //!
 //! Pure, offline and deterministic: no provider call is ever made here.

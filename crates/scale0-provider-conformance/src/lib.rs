@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `scale0-provider-conformance`: the shared provider test kit (ENG-01 §9).
 //!
 //! * [`FakeCloud`]: in-memory provider that is the executable definition of the contract.

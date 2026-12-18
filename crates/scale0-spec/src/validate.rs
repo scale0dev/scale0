@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Structural and semantic validation of a parsed [`StackConfig`].
 
 use crate::config::{EnvEntry, ServiceConfig, StackConfig};

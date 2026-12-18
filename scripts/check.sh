@@ -15,5 +15,6 @@ if [ "${DENY_OFFLINE:-0}" = "1" ]; then
 else
   step "deny";     cargo deny check
 fi
+step "license headers"; ./scripts/license-headers.sh
 step "secret scan"; ./scripts/secret-scan.sh
 printf '\nall checks passed\n'

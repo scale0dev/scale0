@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The fake must pass the whole suite, and the suite must catch every deliberate defect.
 
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]

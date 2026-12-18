@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Per-call context and connection parameters (ENG-01 §4.1-4.2).
 
 use crate::error::{ErrorKind, ProviderError};

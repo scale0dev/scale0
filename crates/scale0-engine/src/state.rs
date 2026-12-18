@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! State model and the pluggable persistence port (ENG-02 §2, ADR-0015).
 
 use crate::error::StateError;

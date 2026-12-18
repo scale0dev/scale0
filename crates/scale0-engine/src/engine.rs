@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! The executor: `up`, `destroy`, `sweep`, `drift`, `plan`, `estimate` (ENG-02 §4-§6).
 
 use crate::error::{EngineError, LeakReport, LeakedObject, StateError};

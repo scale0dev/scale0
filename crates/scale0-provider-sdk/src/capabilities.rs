@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Provider capability declaration (ENG-01 §5) and the plan-time support check.
 
 use crate::ids::ResourceKind;

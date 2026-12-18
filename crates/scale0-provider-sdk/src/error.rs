@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Typed provider errors (ENG-01 §6). Providers MUST classify; the engine decides what to do.
 
 use crate::ids::ResourceKey;

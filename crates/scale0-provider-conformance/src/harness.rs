@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The seam between the generic suite and one concrete provider.
 
 use crate::fake::{FAKE_PROVIDER_ID, FakeCloud};

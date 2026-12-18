@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The effective, defaulted view of a stack for one environment.
 //!
 //! The planner consumes this type, never the raw document.

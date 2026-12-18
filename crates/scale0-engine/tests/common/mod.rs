@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(dead_code, clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! Shared test fixture: engine over FakeCloud with a fault-injecting state backend.
 

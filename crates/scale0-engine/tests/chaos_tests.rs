@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! ENG-S-005: a fault after every provider call and every state persist; re-running converges
 //! with zero duplicates and zero leaks.

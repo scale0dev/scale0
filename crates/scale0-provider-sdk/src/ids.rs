@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Stable identities: resource keys and tenant/stack ids.
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};

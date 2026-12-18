@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! Requirement coverage for ENG-S-001 (config parsing & validation) and schema export.
 

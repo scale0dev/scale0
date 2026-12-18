@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `scale0-spec`: the `scale0.toml` document model, validation, defaults and JSON Schema.
 //!
 //! This crate is cloud-agnostic and performs no I/O. See `docs/engineering/02-state-and-reconciliation.md`.

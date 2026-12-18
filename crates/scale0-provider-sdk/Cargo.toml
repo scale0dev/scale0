@@ -3,6 +3,7 @@ name = "scale0-provider-sdk"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "Apache-2.0"
 
 [dependencies]
 async-trait = { workspace = true }

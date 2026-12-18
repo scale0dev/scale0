@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Deterministic fault injection for provider calls.
 //!
 //! Every provider call (connect, preflight, observe, apply, delete, discover, lifecycle,

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! scale0 engine: planner, state and executor over the provider contract.
 //!
 //! Cloud-agnostic by construction: it only knows `scale0-provider-sdk` vocabulary.

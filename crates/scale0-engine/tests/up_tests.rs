@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 mod common;
 

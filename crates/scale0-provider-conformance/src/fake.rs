@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `FakeCloud`: an in-memory provider that is the executable definition of the contract.
 //!
 //! It behaves like an eventually-consistent cloud (objects take polls to become ready or to

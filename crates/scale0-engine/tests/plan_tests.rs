@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! ENG-S-002 (capability gating), ENG-S-003 (determinism), ENG-S-004 (diff), ENG-S-015 (gating).
 

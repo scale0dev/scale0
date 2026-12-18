@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Raw `scale0.toml` document types (Spec 01). Unknown fields are rejected everywhere.
 
 use crate::vocab::{GpuTier, MachineSize, QueueBackend, ServiceKind, StackMode, Trigger};

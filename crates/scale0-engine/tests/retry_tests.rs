@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! ENG-S-008: the retry policy is a pure table over (ErrorKind, RetryHint, attempt).
 

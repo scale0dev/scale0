@@ -3,6 +3,7 @@ name = "scale0-spec"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license = "Apache-2.0"
 
 [dependencies]
 schemars = { workspace = true }

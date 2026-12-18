@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! `scale0-provider-sdk`: the provider contract every cloud implements.
 //!
 //! See `docs/engineering/01-provider-contract.md` and ADR-0013. This crate has no cloud

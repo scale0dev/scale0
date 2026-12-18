@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! State backends: in-memory (tests, hosted wrappers) and local file (CLI).
 
 use crate::error::StateError;

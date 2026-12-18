@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 //! Executor behaviour: locking, retry table, policy, destroy, shared/adopted, cancellation, secrecy.
 

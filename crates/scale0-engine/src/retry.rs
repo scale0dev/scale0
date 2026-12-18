@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BUSL-1.1
 //! Retry policy: a pure table over `(ErrorKind, RetryHint, attempt)` (ENG-02 §4).
 
 use scale0_provider_sdk::{ErrorKind, ProviderError, RetryHint};

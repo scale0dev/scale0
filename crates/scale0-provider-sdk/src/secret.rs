@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Secret handling: values never print, never serialize, and are zeroed on drop.
 
 use serde::{Deserialize, Serialize};

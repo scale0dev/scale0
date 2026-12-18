@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Representative specs used by the suite and by engine tests.
 
 use scale0_provider_sdk::{

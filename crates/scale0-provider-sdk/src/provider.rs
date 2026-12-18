@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! The provider contract: [`Provider`] and [`Session`] (ENG-01 §4).
 
 use crate::capabilities::Capabilities;

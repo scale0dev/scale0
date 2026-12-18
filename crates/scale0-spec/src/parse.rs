@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 //! Small, strict parsers for the string-typed fields of `scale0.toml`.
 
 /// Parse a duration such as `30s`, `10m`, `2h` or `1d` into seconds.

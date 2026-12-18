@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: Apache-2.0
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 
 use scale0_provider_sdk::*;
