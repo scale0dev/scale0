@@ -5,9 +5,26 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+arc-swap = "1.9.5"
+async-trait = "0.1.92"
+bytes = "1.12.2"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["full"] }
+hyper-util = { version = "0.1.22", features = ["full"] }
+rcgen = "0.14.12"
+rustls = "0.23.49"
+scale0-agent = { version = "0.1.0", path = "../scale0-agent" }
+scale0-core = { version = "0.1.0", path = "../scale0-core" }
+thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["full"] }
+tokio-rustls = "0.26.6"
+tokio-util = "0.7.20"
+tonic = "0.14.11"
 tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tokio-stream = "0.1.19"
