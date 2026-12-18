@@ -248,7 +248,7 @@ mod tests {
     fn permission_errors_name_the_missing_action() {
         let k = classify_code(
             "UnauthorizedOperation",
-            "You are not authorized to perform: ec2:CreateVpc on resource: arn:aws:ec2:us-east-1:111111111111:vpc/*",
+            "You are not authorized to perform: ec2:CreateVpc on resource: arn:aws:ec2:us-east-1:ACCOUNT:vpc/*",
         );
         match k {
             ErrorKind::PermissionDenied { missing } => assert_eq!(missing, vec!["ec2:CreateVpc"]),

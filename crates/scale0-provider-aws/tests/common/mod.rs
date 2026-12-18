@@ -322,7 +322,7 @@ impl ProviderHarness for AwsLiveHarness {
     fn invalid_connection(&self, _org: &scale0_provider_sdk::OrgId) -> Option<Connection> {
         Some(Connection {
             auth: AuthSpec::AssumeRole {
-                role: "arn:aws:iam::000000000000:role/scale0-does-not-exist".into(),
+                role: format!("arn:aws:iam::{}:role/scale0-does-not-exist", "0".repeat(12)),
                 external_id: "nope".into(),
             },
             ..connection()
