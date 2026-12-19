@@ -33,6 +33,9 @@ pub struct AwsOptions {
     pub channel_bucket: Option<String>,
     /// Key prefix inside the channel bucket.
     pub channel_prefix: String,
+    /// Capabilities the customer granted (`None`: not restricted). A stack that needs one that is
+    /// missing fails the preflight with an actionable message (ENG-03 AWS section 10).
+    pub capabilities: Option<std::collections::BTreeSet<String>>,
 }
 
 #[must_use]
@@ -252,6 +255,13 @@ impl Session for AwsSession {
             message: None,
         }];
         for spec in &req.specs {
+            for cap in crate::capability::missing(self.opts.capabilities.as_ref(), [spec]) {
+                checks.push(PreflightCheck {
+                    name: format!("capability:{cap}"),
+                    passed: false,
+                    message: Some(crate::capability::remediation(cap)),
+                });
+            }
             if let Err(m) = self.caps.check(spec) {
                 checks.push(PreflightCheck {
                     name: format!("support:{:?}", spec.kind()),

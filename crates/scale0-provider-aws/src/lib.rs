@@ -15,6 +15,7 @@ pub mod s3_state;
 pub mod tags;
 
 pub use provider::{AWS_PROVIDER_ID, AwsOptions, AwsProvider, AwsSession, capabilities};
+pub mod capability;
 pub mod channel;
 pub mod chanres;
 pub mod host;

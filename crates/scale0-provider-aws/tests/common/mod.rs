@@ -202,6 +202,7 @@ impl AwsLiveHarness {
             agent_binary: self.agent_binary.clone(),
             channel_bucket: Some(self.live.bucket.clone()),
             channel_prefix: self.prefix.clone(),
+            capabilities: None,
         }));
         Arc::new(ImageSwap { inner })
     }
