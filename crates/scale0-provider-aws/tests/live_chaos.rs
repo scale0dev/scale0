@@ -126,19 +126,30 @@ async fn killed_mid_apply_then_resumed_converges_without_leaks() {
         .connect(&h.connection(&OrgId::new(ORG)), &op)
         .await
         .unwrap();
-    for (key, o) in applied.iter().collect::<Vec<_>>().into_iter().rev() {
-        session
-            .delete(
-                &ResourceRef {
-                    key: key.clone(),
-                    external_id: Some(o.external_id.clone()),
-                    adopted: false,
-                    provider_data: Some(o.provider_data.clone()),
-                },
-                &op,
-            )
-            .await
-            .unwrap();
+    // Dependency order, as the engine does: dependents first (ingress, workload, store, volume, ...).
+    let order = stack(provider.capabilities());
+    for (key, _) in order.iter().rev() {
+        let Some(o) = applied.get(key) else { continue };
+        let target = ResourceRef {
+            key: key.clone(),
+            external_id: Some(o.external_id.clone()),
+            adopted: false,
+            provider_data: Some(o.provider_data.clone()),
+        };
+        // What the engine does: a dependent still being removed is retried after its hint.
+        let mut tries = 0u32;
+        loop {
+            match session.delete(&target, &op).await {
+                Ok(()) => break,
+                Err(e)
+                    if tries < 40 && !matches!(e.retry, scale0_provider_sdk::RetryHint::Never) =>
+                {
+                    tries += 1;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
+                Err(e) => panic!("delete {key}: {e:?}"),
+            }
+        }
     }
     let left = session
         .discover(

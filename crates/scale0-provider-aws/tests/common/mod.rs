@@ -431,12 +431,12 @@ pub async fn sweep_suite_tenants(
 ) {
     // A leftover must never be ignored, but one dropped connection must not fail a case.
     let mut last = String::new();
-    for attempt in 0..6u64 {
+    for attempt in 0..24u64 {
         match sweep_once(live, boundary.clone(), agent.clone(), prefix).await {
             Ok(()) => return,
             Err(e) => last = e,
         }
-        tokio::time::sleep(Duration::from_secs(5 * (attempt + 1))).await;
+        tokio::time::sleep(Duration::from_secs((5 * (attempt + 1)).min(30))).await;
     }
     panic!("{last}");
 }
