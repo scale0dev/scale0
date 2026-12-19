@@ -284,10 +284,23 @@ impl Session for AwsSession {
                 .read(
                     op,
                     "ecr:DescribeRepositories",
-                    b.clients.ecr.describe_repositories().max_results(1).send(),
+                    // Scoped to the `s0-*` repositories the access role is allowed to see; a missing
+                    // repository still proves the permission.
+                    b.clients
+                        .ecr
+                        .describe_repositories()
+                        .repository_names("s0-preflight-probe")
+                        .send(),
                 )
                 .await
-                .map(|_| ()),
+                .map(|_| ())
+                .or_else(|e| {
+                    if matches!(e.kind, scale0_provider_sdk::ErrorKind::NotFound) {
+                        Ok(())
+                    } else {
+                        Err(e)
+                    }
+                }),
         );
         Ok(PreflightReport {
             account: AccountInfo {
