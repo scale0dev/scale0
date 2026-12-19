@@ -48,3 +48,10 @@ tracing = "0.1.45"
 tracing-subscriber = "0.3.24"
 uuid = "1.29.3"
 zeroize = "1.9.2"
+
+# Full debug info made target/ grow past 100 GB (mostly PDBs); keep file and line for backtraces.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
