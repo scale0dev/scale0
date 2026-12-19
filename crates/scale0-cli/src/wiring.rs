@@ -156,6 +156,10 @@ pub fn map_engine_error(e: &EngineError) -> CliError {
     let msg = e.to_string();
     match e {
         EngineError::Spec(_) => CliError::new("invalid_config", crate::output::EXIT_USAGE, msg),
+        EngineError::SecretResolve(_) => {
+            CliError::new("secret_unresolved", EXIT_PLAN_REJECTED, msg)
+                .hint("the CLI cannot resolve secret_ref values locally; use the hosted control plane (scale0 remote up) or plain env values")
+        }
         EngineError::Plan(_) => CliError::new("plan_rejected", EXIT_PLAN_REJECTED, msg),
         EngineError::PreflightFailed(_) => {
             CliError::new("preflight_failed", EXIT_PLAN_REJECTED, msg)

@@ -61,6 +61,7 @@ async fn network_and_registry_converge_and_leave_nothing() {
             marker: op.marker.for_resource(k, false),
             prior: None,
             dependencies: BTreeMap::new(),
+            runtime_secrets: Default::default(),
         };
         let out = session.apply(&req, &op).await.unwrap();
         assert_eq!(out.observed.status, Status::Ready, "{k}");

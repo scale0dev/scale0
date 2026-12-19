@@ -60,6 +60,9 @@ pub struct ApplyRequest {
     pub prior: Option<Observed>,
     /// Observed state of every dependency of this resource.
     pub dependencies: BTreeMap<ResourceKey, Observed>,
+    /// Secret environment values resolved for this apply (variable name to value). Memory only: never
+    /// stored, logged or part of the spec hash; providers hand them to the workload and forget them.
+    pub runtime_secrets: BTreeMap<String, crate::SecretValue>,
 }
 
 /// Result of an apply: the observed object plus any secrets the provider generated.

@@ -64,6 +64,7 @@ async fn up(h: &AwsLiveHarness) -> BTreeMap<ResourceKey, Observed> {
             marker: op.marker.for_resource(&key, false),
             prior: None,
             dependencies: deps,
+            runtime_secrets: Default::default(),
         };
         let mut tries = 0;
         let mut o = loop {

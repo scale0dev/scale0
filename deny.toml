@@ -5,7 +5,12 @@ all-features = false
 [advisories]
 # Fetches the RustSec database; CI and the local script run this with network access to the
 # advisory DB only (never to any cloud). Use `--disable-fetch` for fully offline runs.
-ignore = []
+ignore = [
+  # curve25519-dalek 4.1.3 (via crypto_box, sealed secrets): the flaw exists only in the nightly-only AVX-512
+  # backend selected with a cfg flag. We build on stable with the default backends. Revisit when crypto_box
+  # moves to curve25519-dalek >= 5.1 (ADR-0027).
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend is nightly-only; not compiled in our stable builds" },
+]
 
 [licenses]
 allow = [

@@ -60,6 +60,30 @@ pub struct HostAgent {
     /// resources this process applied → what the Docker provider reported.
     applied: BTreeMap<ResourceKey, Observed>,
     last_change: Instant,
+    key: crate::sealed::HostKey,
+}
+
+/// Where the host key lives (created on first start, mode 0600).
+const KEY_PATH: &str = "/etc/scale0/agent.key";
+
+/// Load the persisted host key, or create it. When the path is not writable (tests, desktops) the key
+/// stays in memory for this process, which is safe: a new process simply publishes a new public key.
+async fn load_or_create_key() -> crate::sealed::HostKey {
+    if let Ok(b) = tokio::fs::read(KEY_PATH).await
+        && let Ok(k) = crate::sealed::HostKey::from_bytes(&b)
+    {
+        return k;
+    }
+    let k = crate::sealed::HostKey::generate();
+    if tokio::fs::write(KEY_PATH, k.to_bytes()).await.is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ =
+                tokio::fs::set_permissions(KEY_PATH, std::fs::Permissions::from_mode(0o600)).await;
+        }
+    }
+    k
 }
 
 impl HostAgent {
@@ -100,6 +124,7 @@ impl HostAgent {
             seen: BTreeMap::new(),
             applied: BTreeMap::new(),
             last_change: Instant::now(),
+            key: load_or_create_key().await,
         })
     }
 
@@ -156,6 +181,7 @@ impl HostAgent {
             stack_id: self.cfg.stack_id.clone(),
             env: self.cfg.env.clone(),
             host_key: self.cfg.host_key.clone(),
+            pubkey: self.key.public_b64(),
         })
         .map_err(|e| ProviderError::internal(e.to_string()))?;
         self.put(&heartbeat_key(&self.cfg.prefix, &self.cfg.host_id), body)
@@ -306,6 +332,12 @@ impl HostAgent {
         for dep in spec.dependencies() {
             deps.insert(dep.clone(), self.dependency(&dep, d, op).await?);
         }
+        let runtime_secrets = match &d.sealed {
+            Some(s) => self.key.open(s).map_err(|e| {
+                ProviderError::new(ErrorKind::Internal, format!("sealed secrets: {e}"))
+            })?,
+            None => BTreeMap::new(),
+        };
         let req = ApplyRequest {
             key: d.key.clone(),
             spec,
@@ -313,6 +345,7 @@ impl HostAgent {
             marker: d.marker.clone(),
             prior: self.applied.get(&d.key).cloned(),
             dependencies: deps,
+            runtime_secrets,
         };
         Ok(self.session.apply(&req, op).await?.observed)
     }
@@ -357,6 +390,7 @@ impl HostAgent {
                     marker,
                     prior: None,
                     dependencies: BTreeMap::new(),
+                    runtime_secrets: BTreeMap::new(),
                 };
                 Ok(self.session.apply(&req, op).await?.observed)
             }

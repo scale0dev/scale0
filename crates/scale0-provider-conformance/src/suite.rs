@@ -322,6 +322,7 @@ fn request(
             .into_iter()
             .filter_map(|d| applied.get(&d).map(|o| (d, o.clone())))
             .collect(),
+        runtime_secrets: BTreeMap::new(),
     }
 }
 

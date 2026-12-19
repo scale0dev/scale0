@@ -28,7 +28,7 @@ pub use provider::{
     CostLine, CostRequest, Discovered, DiscoveryScope, Lifecycle, PreflightCheck, PreflightReport,
     PreflightRequest, Provider, ResourceRef, Session,
 };
-pub use secret::{GeneratedSecret, SecretRef, SecretValue};
+pub use secret::{GeneratedSecret, SecretRef, SecretResolver, SecretValue};
 pub use spec::{
     Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, RegistrySpec, ResourceSpec,
     StorePlacement, StoreSpec, VolumeMount, VolumeSpec, WorkloadSpec,

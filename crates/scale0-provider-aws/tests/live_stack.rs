@@ -84,6 +84,7 @@ async fn standard_stack_cycles_leave_nothing() {
                 marker: op.marker.for_resource(key, false),
                 prior: None,
                 dependencies: deps,
+                runtime_secrets: Default::default(),
             };
             let mut tries = 0;
             let out = loop {

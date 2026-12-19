@@ -61,6 +61,26 @@ impl Drop for SecretValue {
     }
 }
 
+/// Resolves secret references to values for injection into workloads at apply time (ADR-0027).
+///
+/// The `version` is an opaque, non-secret token that changes whenever the value changes; the
+/// engine folds it into the desired state so that rotating a secret redeploys the workload. It must
+/// not be derived from the value.
+#[async_trait::async_trait]
+pub trait SecretResolver: Send + Sync {
+    /// The current version token of `secret_ref` for `stack`.
+    ///
+    /// # Errors
+    /// A description without any value (unknown reference, unsupported scheme, store failure).
+    async fn version(&self, stack: &crate::StackId, secret_ref: &str) -> Result<String, String>;
+
+    /// The current value of `secret_ref` for `stack`.
+    ///
+    /// # Errors
+    /// As [`SecretResolver::version`].
+    async fn value(&self, stack: &crate::StackId, secret_ref: &str) -> Result<SecretValue, String>;
+}
+
 /// A *reference* to a secret (`scheme://path`). Safe to store and log.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]

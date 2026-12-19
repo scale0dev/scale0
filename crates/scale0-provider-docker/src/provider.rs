@@ -765,6 +765,10 @@ impl DockerSession {
             env.insert("PORT".into(), p.to_string());
         }
         env.extend(self.consumer_env(req, w, op).await?);
+        // Runtime secrets (ADR-0027): memory only, never in labels, state or logs.
+        for (k, v) in &req.runtime_secrets {
+            env.insert(k.clone(), v.expose().to_string());
+        }
 
         let mut labels = names::labels_for(
             &req.marker,

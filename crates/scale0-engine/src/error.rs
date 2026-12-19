@@ -102,6 +102,9 @@ pub enum EngineError {
     /// A build context could not be read.
     #[error("{0}")]
     BuildContext(String),
+    /// A secret reference could not be resolved (no values in the message).
+    #[error("secret resolution failed: {0}")]
+    SecretResolve(String),
     /// The run was cancelled.
     #[error("operation cancelled")]
     Cancelled,

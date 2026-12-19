@@ -100,6 +100,7 @@ pub async fn apply(
         .await?
         .is_some_and(|d| d.intent == Intent::Apply && d.spec_hash == req.spec_hash);
     if !requested {
+        let sealed = seal_for_host(&ch, op, req).await?;
         ch.put_desired(
             op,
             &Desired {
@@ -109,6 +110,7 @@ pub async fn apply(
                 spec_hash: req.spec_hash.clone(),
                 marker: req.marker.clone(),
                 seq: u64::try_from(now_ms()).unwrap_or(0),
+                sealed,
             },
         )
         .await?;
@@ -284,6 +286,7 @@ pub async fn delete(
             spec_hash: String::new(),
             marker: op.marker.for_resource(&r.key, false),
             seq: 0,
+            sealed: None,
         })
     }) else {
         return Ok(());
@@ -299,6 +302,7 @@ pub async fn delete(
                 spec_hash: hash.clone(),
                 marker: d.marker.clone(),
                 seq: u64::try_from(now_ms()).unwrap_or(0),
+                sealed: None,
             },
         )
         .await?;
@@ -399,4 +403,31 @@ async fn discover_where(
     }
     let _: Option<&ResourceKey> = None;
     Ok(out)
+}
+
+/// Seal the request's runtime secrets to the host's public key (ADR-0027). The host must be alive and
+/// have published its key; otherwise the apply fails as transient so the engine retries once the
+/// agent is up. Nothing is written in plaintext.
+async fn seal_for_host(
+    ch: &Channel<'_>,
+    op: &OpContext,
+    req: &ApplyRequest,
+) -> Result<Option<String>, ProviderError> {
+    if req.runtime_secrets.is_empty() {
+        return Ok(None);
+    }
+    let key = ch
+        .heartbeat(op)
+        .await?
+        .map(|h| h.pubkey)
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| {
+            ProviderError::new(
+                scale0_provider_sdk::ErrorKind::Transient,
+                "the host agent has not published its key yet",
+            )
+        })?;
+    crate::sealed::seal(&key, &req.runtime_secrets)
+        .map(Some)
+        .map_err(|e| ProviderError::new(scale0_provider_sdk::ErrorKind::Internal, e.to_string()))
 }

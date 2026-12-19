@@ -19,4 +19,5 @@ pub mod channel;
 pub mod chanres;
 pub mod host;
 pub mod hostagent;
+pub mod sealed;
 pub mod sweep;

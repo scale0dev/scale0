@@ -51,6 +51,7 @@ async fn one_idle_host_is_measured() {
             marker: op.marker.for_resource(&key, false),
             prior: None,
             dependencies: deps,
+            runtime_secrets: Default::default(),
         };
         let mut o = session.apply(&req, &op).await.unwrap().observed;
         let r = ResourceRef::from_key(key.clone());

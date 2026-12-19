@@ -33,6 +33,9 @@ pub struct Desired {
     pub marker: OwnershipMarker,
     /// Stable ordering for the agent: dependencies are applied first by the agent itself.
     pub seq: u64,
+    /// Runtime secret environment sealed to the host public key (ADR-0027). Ciphertext only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -84,6 +87,9 @@ pub struct Heartbeat {
     pub env: String,
     #[serde(default)]
     pub host_key: String,
+    /// Base64 X25519 public key the provider seals runtime secrets to (ADR-0027).
+    #[serde(default)]
+    pub pubkey: String,
 }
 
 /// Static facts the agent needs; written to `/etc/scale0/host.json` by user data.

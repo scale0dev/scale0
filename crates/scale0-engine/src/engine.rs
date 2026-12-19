@@ -187,12 +187,18 @@ pub struct Engine {
     secrets: Arc<dyn SecretSink>,
     events: Arc<dyn EventSink>,
     config: EngineConfig,
+    resolver: Option<Arc<dyn scale0_provider_sdk::SecretResolver>>,
 }
 
 impl Engine {
     /// A copy of `stack` with build-context digests filled in (ADR-0021).
-    async fn with_digests(&self, stack: &ResolvedStack) -> Result<ResolvedStack, EngineError> {
+    async fn with_digests(
+        &self,
+        t: &Target,
+        stack: &ResolvedStack,
+    ) -> Result<ResolvedStack, EngineError> {
         let mut out = stack.clone();
+        self.version_secret_refs(t, &mut out).await?;
         let Some(root) = &self.config.project_root else {
             return Ok(out);
         };
@@ -205,6 +211,69 @@ impl Engine {
             out.build_digests = crate::contexts::digest_all(root.clone(), contexts)
                 .await
                 .map_err(EngineError::BuildContext)?;
+        }
+        Ok(out)
+    }
+
+    /// Append the resolver's version token to every secret reference (`ref#version`), so the desired
+    /// state (and its hash) changes when a secret is rotated and the workload is redeployed. The
+    /// version is not derived from the value (ADR-0027).
+    async fn version_secret_refs(
+        &self,
+        t: &Target,
+        stack: &mut ResolvedStack,
+    ) -> Result<(), EngineError> {
+        let Some(resolver) = &self.resolver else {
+            return Ok(());
+        };
+        let mut versions: BTreeMap<String, String> = BTreeMap::new();
+        let all = stack
+            .env
+            .values()
+            .chain(stack.workloads.values().flat_map(|w| w.env.values()));
+        for e in all {
+            if let scale0_spec::EnvEntry::Secret(s) = e
+                && !s.secret_ref.contains('#')
+                && !versions.contains_key(&s.secret_ref)
+            {
+                let v = resolver
+                    .version(&t.stack_id, &s.secret_ref)
+                    .await
+                    .map_err(|m| EngineError::SecretResolve(format!("{}: {m}", s.secret_ref)))?;
+                versions.insert(s.secret_ref.clone(), v);
+            }
+        }
+        let tag = |e: &mut scale0_spec::EnvEntry| {
+            if let scale0_spec::EnvEntry::Secret(s) = e
+                && let Some(v) = versions.get(&s.secret_ref)
+            {
+                s.secret_ref = format!("{}#{v}", s.secret_ref);
+            }
+        };
+        stack.env.values_mut().for_each(tag);
+        for w in stack.workloads.values_mut() {
+            w.env.values_mut().for_each(tag);
+        }
+        Ok(())
+    }
+
+    /// The runtime secret values of a workload spec, resolved just before apply. Memory only.
+    async fn runtime_secrets(
+        &self,
+        stack: &scale0_provider_sdk::StackId,
+        spec: &ResourceSpec,
+    ) -> Result<BTreeMap<String, scale0_provider_sdk::SecretValue>, String> {
+        let (Some(resolver), ResourceSpec::Workload(w)) = (&self.resolver, spec) else {
+            return Ok(BTreeMap::new());
+        };
+        let mut out = BTreeMap::new();
+        for (var, r) in &w.secret_refs {
+            let bare = r.split_once('#').map_or(r.as_str(), |(b, _)| b);
+            let v = resolver
+                .value(stack, bare)
+                .await
+                .map_err(|m| format!("secret for {var}: {m}"))?;
+            out.insert(var.clone(), v);
         }
         Ok(out)
     }
@@ -224,7 +293,16 @@ impl Engine {
             secrets,
             events,
             config,
+            resolver: None,
         }
+    }
+
+    /// Resolve `secret_ref` environment entries at apply time (ADR-0027). Without a resolver,
+    /// secret references are left for the provider (which ignores them) and nothing is injected.
+    #[must_use]
+    pub fn with_secret_resolver(mut self, r: Arc<dyn scale0_provider_sdk::SecretResolver>) -> Self {
+        self.resolver = Some(r);
+        self
     }
 
     /// Plan without changing anything or calling the provider.
@@ -232,7 +310,7 @@ impl Engine {
     /// # Errors
     /// Planning or state-loading failures.
     pub async fn plan(&self, t: &Target, stack: &ResolvedStack) -> Result<Plan, EngineError> {
-        let stack = &self.with_digests(stack).await?;
+        let stack = &self.with_digests(t, stack).await?;
         let state = self.backend.load(&t.state_id()).await?;
         if let Some(s) = &state {
             self.check_provider(s)?;
@@ -256,7 +334,7 @@ impl Engine {
         stack: &ResolvedStack,
         opts: &RunOptions,
     ) -> Result<RunReport, EngineError> {
-        let stack = &self.with_digests(stack).await?;
+        let stack = &self.with_digests(t, stack).await?;
         let op_id = uuid::Uuid::now_v7().to_string();
         let _lock = self.lock(t, &op_id, "up").await?;
         let state = self.load_or_new(t).await?;
@@ -1153,6 +1231,10 @@ impl Run<'_> {
         }
 
         // Apply, with retries and the one planner-declared fallback.
+        let runtime_secrets = match self.eng.runtime_secrets(&self.t.stack_id, &spec).await {
+            Ok(s) => s,
+            Err(m) => return self.fail_node(key, "secret_resolve", m).await,
+        };
         let mut current = spec.clone();
         let mut fell_back = false;
         let mut attempt = 0u32;
@@ -1165,6 +1247,7 @@ impl Run<'_> {
                 marker: self.t.marker_base().for_resource(key, shared),
                 prior: prior.clone(),
                 dependencies: dependencies.clone(),
+                runtime_secrets: runtime_secrets.clone(),
             };
             match self
                 .session()?
