@@ -1,0 +1,529 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Connected mode: sign in with the device authorization flow (RFC 8628) and run `up`, `down` and
+//! `ps` against a scale0 control plane. The CLI never holds cloud credentials; the control plane
+//! does the provisioning.
+
+use crate::output::{CliError, EXIT_PARTIAL, EXIT_UNAVAILABLE, Success};
+use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const CLIENT_ID: &str = "scale0-cli";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Credentials {
+    web_url: String,
+    api_url: String,
+    session_token: String,
+}
+
+fn credentials_path() -> Result<PathBuf, CliError> {
+    let base = if let Some(d) = std::env::var_os("SCALE0_CONFIG_DIR") {
+        PathBuf::from(d)
+    } else {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .ok_or_else(|| CliError::internal("cannot find the home directory"))?;
+        PathBuf::from(home).join(".config").join("scale0")
+    };
+    Ok(base.join("credentials.json"))
+}
+
+async fn save(c: &Credentials) -> Result<(), CliError> {
+    let path = credentials_path()?;
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir)
+            .await
+            .map_err(|e| CliError::io("create the config directory", &e))?;
+    }
+    let text = serde_json::to_vec_pretty(c).map_err(|e| CliError::internal(e.to_string()))?;
+    write_private(&path, &text)
+        .await
+        .map_err(|e| CliError::io("write credentials", &e))
+}
+
+#[cfg(unix)]
+async fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let (path, bytes) = (path.to_path_buf(), bytes.to_vec());
+    tokio::task::spawn_blocking(move || {
+        use std::io::Write as _;
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        f.write_all(&bytes)
+    })
+    .await
+    .map_err(std::io::Error::other)?
+}
+
+#[cfg(not(unix))]
+async fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    // The user profile directory is private to the user on Windows.
+    tokio::fs::write(path, bytes).await
+}
+
+async fn load() -> Result<Credentials, CliError> {
+    let path = credentials_path()?;
+    let text = tokio::fs::read_to_string(&path).await.map_err(|_| {
+        CliError::new(
+            "not_logged_in",
+            crate::output::EXIT_USAGE,
+            "you are not signed in",
+        )
+        .hint("run `scale0 login`")
+    })?;
+    serde_json::from_str(&text).map_err(|_| {
+        CliError::new(
+            "not_logged_in",
+            crate::output::EXIT_USAGE,
+            "the credentials file is unreadable",
+        )
+        .hint("run `scale0 login` again")
+    })
+}
+
+fn http() -> Result<reqwest::Client, CliError> {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| CliError::internal(e.to_string()))
+}
+
+fn unreachable_err(what: &str, e: &reqwest::Error) -> CliError {
+    CliError::new(
+        "control_plane_unreachable",
+        EXIT_UNAVAILABLE,
+        format!("{what}: {e}"),
+    )
+    .hint("check the URL and your network")
+}
+
+#[derive(Deserialize)]
+struct DeviceCode {
+    device_code: String,
+    user_code: String,
+    verification_uri_complete: Option<String>,
+    verification_uri: String,
+    expires_in: u64,
+    interval: u64,
+}
+
+#[derive(Deserialize)]
+struct TokenOk {
+    access_token: String,
+}
+
+#[derive(Deserialize)]
+struct TokenErr {
+    error: String,
+}
+
+/// `scale0 login`.
+pub async fn login(web: &str, api: &str, quiet: bool) -> Result<Success, CliError> {
+    let web = web.trim_end_matches('/');
+    let client = http()?;
+    let dc: DeviceCode = client
+        .post(format!("{web}/api/auth/device/code"))
+        .json(&json!({ "client_id": CLIENT_ID }))
+        .send()
+        .await
+        .map_err(|e| unreachable_err("request a device code", &e))?
+        .error_for_status()
+        .map_err(|e| unreachable_err("request a device code", &e))?
+        .json()
+        .await
+        .map_err(|e| CliError::internal(format!("unexpected device code response: {e}")))?;
+    if !quiet {
+        let uri = dc
+            .verification_uri_complete
+            .clone()
+            .unwrap_or_else(|| format!("{web}{}?user_code={}", dc.verification_uri, dc.user_code));
+        let uri = if uri.starts_with('/') {
+            format!("{web}{uri}")
+        } else {
+            uri
+        };
+        eprintln!("Open {uri} and confirm the code {}", dc.user_code);
+    }
+    let mut interval = dc.interval.max(1);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(dc.expires_in);
+    loop {
+        tokio::time::sleep(Duration::from_secs(interval)).await;
+        if tokio::time::Instant::now() >= deadline {
+            return Err(CliError::new(
+                "login_expired",
+                crate::output::EXIT_CANCELLED,
+                "the code expired",
+            )
+            .hint("run `scale0 login` again"));
+        }
+        let r = client
+            .post(format!("{web}/api/auth/device/token"))
+            .json(&json!({
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                "device_code": dc.device_code,
+                "client_id": CLIENT_ID,
+            }))
+            .send()
+            .await
+            .map_err(|e| unreachable_err("poll for the token", &e))?;
+        if r.status().is_success() {
+            let ok: TokenOk = r
+                .json()
+                .await
+                .map_err(|e| CliError::internal(format!("unexpected token response: {e}")))?;
+            save(&Credentials {
+                web_url: web.to_string(),
+                api_url: api.trim_end_matches('/').to_string(),
+                session_token: ok.access_token,
+            })
+            .await?;
+            return Ok(Success::new(
+                json!({ "web": web, "api": api }),
+                "Signed in.",
+            ));
+        }
+        let err: TokenErr = r
+            .json()
+            .await
+            .map_err(|e| CliError::internal(format!("unexpected token error: {e}")))?;
+        match err.error.as_str() {
+            "authorization_pending" => {}
+            "slow_down" => interval += 5,
+            "access_denied" => {
+                return Err(CliError::new(
+                    "login_denied",
+                    crate::output::EXIT_CANCELLED,
+                    "sign-in was denied",
+                ));
+            }
+            "expired_token" => {
+                return Err(CliError::new(
+                    "login_expired",
+                    crate::output::EXIT_CANCELLED,
+                    "the code expired",
+                )
+                .hint("run `scale0 login` again"));
+            }
+            other => return Err(CliError::internal(format!("sign-in failed: {other}"))),
+        }
+    }
+}
+
+/// `scale0 logout`.
+pub async fn logout() -> Result<Success, CliError> {
+    let path = credentials_path()?;
+    match tokio::fs::remove_file(&path).await {
+        Ok(()) => Ok(Success::new(json!({ "signed_in": false }), "Signed out.")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Success::new(
+            json!({ "signed_in": false }),
+            "Not signed in.",
+        )),
+        Err(e) => Err(CliError::io("remove credentials", &e)),
+    }
+}
+
+/// An authenticated session with the control plane.
+struct Session {
+    client: reqwest::Client,
+    api: String,
+    jwt: String,
+}
+
+impl Session {
+    async fn open() -> Result<Self, CliError> {
+        let c = load().await?;
+        let client = http()?;
+        let r = client
+            .get(format!("{}/api/auth/token", c.web_url))
+            .bearer_auth(&c.session_token)
+            .send()
+            .await
+            .map_err(|e| unreachable_err("get an access token", &e))?;
+        if !r.status().is_success() {
+            return Err(CliError::new(
+                "not_logged_in",
+                crate::output::EXIT_USAGE,
+                "your session is no longer valid",
+            )
+            .hint("run `scale0 login`"));
+        }
+        let v: Value = r
+            .json()
+            .await
+            .map_err(|e| CliError::internal(e.to_string()))?;
+        let jwt = v
+            .get("token")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CliError::internal("the token response had no token"))?
+            .to_string();
+        Ok(Self {
+            client,
+            api: c.api_url,
+            jwt,
+        })
+    }
+
+    async fn call(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value, CliError> {
+        let mut r = self
+            .client
+            .request(method, format!("{}{path}", self.api))
+            .bearer_auth(&self.jwt);
+        if let Some(b) = body {
+            r = r.json(&b);
+        }
+        let resp = r
+            .send()
+            .await
+            .map_err(|e| unreachable_err("call the control plane", &e))?;
+        let status = resp.status();
+        let v: Value = resp.json().await.unwrap_or(Value::Null);
+        if status.is_success() {
+            return Ok(v);
+        }
+        let code = v
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("api_error")
+            .to_string();
+        let detail = v
+            .get("detail")
+            .and_then(Value::as_str)
+            .unwrap_or("request failed")
+            .to_string();
+        let exit = if status.as_u16() == 403 || status.as_u16() == 401 {
+            crate::output::EXIT_USAGE
+        } else if status.as_u16() == 409 {
+            crate::output::EXIT_LOCKED
+        } else {
+            crate::output::EXIT_PLAN_REJECTED
+        };
+        Err(CliError::new(
+            "api_error",
+            exit,
+            format!("{code}: {detail}"),
+        ))
+    }
+
+    /// Stream an operation's events to stderr until it ends; returns its final record.
+    async fn follow(&self, op: &str, quiet: bool) -> Result<Value, CliError> {
+        let mut last = 0_i64;
+        for _ in 0..30 {
+            let resp = self
+                .client
+                .get(format!("{}/v1/operations/{op}/events", self.api))
+                .bearer_auth(&self.jwt)
+                .header("accept", "text/event-stream")
+                .header("last-event-id", last.to_string())
+                .timeout(Duration::from_secs(3600))
+                .send()
+                .await;
+            if let Ok(resp) = resp {
+                let mut stream = resp.bytes_stream();
+                let mut buf = String::new();
+                while let Some(chunk) = stream.next().await {
+                    let Ok(chunk) = chunk else { break };
+                    buf.push_str(&String::from_utf8_lossy(&chunk).replace("\r\n", "\n"));
+                    while let Some(i) = buf.find("\n\n") {
+                        let block: String = buf.drain(..i + 2).collect();
+                        let (mut kind, mut id, mut data) =
+                            (String::new(), String::new(), String::new());
+                        for line in block.lines() {
+                            if let Some(v) = line.strip_prefix("event:") {
+                                kind = v.trim().to_string();
+                            } else if let Some(v) = line.strip_prefix("id:") {
+                                id = v.trim().to_string();
+                            } else if let Some(v) = line.strip_prefix("data:") {
+                                data.push_str(v.trim());
+                            }
+                        }
+                        if kind == "end" {
+                            return self
+                                .call(reqwest::Method::GET, &format!("/v1/operations/{op}"), None)
+                                .await;
+                        }
+                        if let Ok(n) = id.parse::<i64>() {
+                            if n <= last {
+                                continue;
+                            }
+                            last = n;
+                        }
+                        if !quiet {
+                            eprintln!("{}", render_event(&kind, &data));
+                        }
+                    }
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        Err(
+            CliError::new("stream_lost", EXIT_UNAVAILABLE, "lost the event stream").hint(format!(
+                "the operation continues; check it with `scale0 remote ps` ({op})"
+            )),
+        )
+    }
+}
+
+fn render_event(kind: &str, data: &str) -> String {
+    let v: Value = serde_json::from_str(data).unwrap_or(Value::Null);
+    let key = v.get("key").and_then(Value::as_str).unwrap_or("");
+    let msg = v.get("message").and_then(Value::as_str).unwrap_or("");
+    format!("{kind} {key} {msg}").trim().to_string()
+}
+
+/// Resolve `<project>/<env>` or a stack id to `(stack_id, "project/env")`.
+async fn resolve(s: &Session, reference: &str) -> Result<(String, String), CliError> {
+    if let Some((project, env)) = reference.split_once('/') {
+        let projects = s.call(reqwest::Method::GET, "/v1/projects", None).await?;
+        let pid = projects
+            .as_array()
+            .and_then(|a| a.iter().find(|p| p["name"] == project))
+            .and_then(|p| p["id"].as_str())
+            .ok_or_else(|| CliError::usage(format!("no project named `{project}`")))?
+            .to_string();
+        let detail = s
+            .call(reqwest::Method::GET, &format!("/v1/projects/{pid}"), None)
+            .await?;
+        let sid = detail["stacks"]
+            .as_array()
+            .and_then(|a| a.iter().find(|x| x["env_name"] == env))
+            .and_then(|x| x["id"].as_str())
+            .ok_or_else(|| CliError::usage(format!("`{project}` has no environment `{env}`")))?
+            .to_string();
+        Ok((sid, reference.to_string()))
+    } else {
+        let d = s
+            .call(
+                reqwest::Method::GET,
+                &format!("/v1/stacks/{reference}"),
+                None,
+            )
+            .await?;
+        let name = format!(
+            "{}/{}",
+            d["project_name"].as_str().unwrap_or("?"),
+            d["env_name"].as_str().unwrap_or("?")
+        );
+        Ok((reference.to_string(), name))
+    }
+}
+
+fn finish(op: &Value, what: &str) -> Result<Success, CliError> {
+    let status = op["status"].as_str().unwrap_or("unknown");
+    let data = json!({ "operation": op["id"], "status": status });
+    match status {
+        "succeeded" => Ok(Success::new(data, format!("{what}: succeeded"))),
+        "partial" => Err(CliError::new(
+            "partial",
+            EXIT_PARTIAL,
+            format!("{what}: partially applied"),
+        )
+        .with_data(data)
+        .hint("run it again to converge")),
+        other => Err(CliError::new(
+            "operation_failed",
+            crate::output::EXIT_INTERNAL,
+            format!(
+                "{what}: {other}: {}",
+                op["error"].as_str().unwrap_or("see the events")
+            ),
+        )
+        .with_data(data)),
+    }
+}
+
+/// `scale0 remote up <stack>`.
+pub async fn up(reference: &str, quiet: bool) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let acc = s
+        .call(reqwest::Method::POST, &format!("/v1/stacks/{id}/up"), None)
+        .await?;
+    let op = acc["operation_id"].as_str().unwrap_or_default().to_string();
+    let done = s.follow(&op, quiet).await?;
+    finish(&done, &format!("up {name}"))
+}
+
+/// `scale0 remote down <stack> --confirm <project/env>`.
+pub async fn down(
+    reference: &str,
+    confirm: Option<&str>,
+    quiet: bool,
+) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    if confirm != Some(name.as_str()) {
+        return Err(CliError::new(
+            "confirmation_required",
+            crate::output::EXIT_CONFIRMATION,
+            format!("destroying {name} needs confirmation"),
+        )
+        .hint(format!("re-run with --confirm {name}")));
+    }
+    let acc = s
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/stacks/{id}/down"),
+            Some(json!({ "confirm": name })),
+        )
+        .await?;
+    let op = acc["operation_id"].as_str().unwrap_or_default().to_string();
+    let done = s.follow(&op, quiet).await?;
+    finish(&done, &format!("down {name}"))
+}
+
+/// `scale0 remote ps`.
+pub async fn ps() -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let projects = s.call(reqwest::Method::GET, "/v1/projects", None).await?;
+    let mut human = String::new();
+    let mut rows = Vec::new();
+    for p in projects.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let Some(pid) = p["id"].as_str() else {
+            continue;
+        };
+        let d = s
+            .call(reqwest::Method::GET, &format!("/v1/projects/{pid}"), None)
+            .await?;
+        for st in d["stacks"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            let name = format!(
+                "{}/{}",
+                p["name"].as_str().unwrap_or("?"),
+                st["env_name"].as_str().unwrap_or("?")
+            );
+            let _ = writeln!(
+                human,
+                "{:<28} {:<13} {}",
+                name,
+                st["status"].as_str().unwrap_or("?"),
+                st["live_url"].as_str().unwrap_or("-")
+            );
+            rows.push(json!({
+                "stack": name, "id": st["id"], "status": st["status"], "url": st["live_url"],
+            }));
+        }
+    }
+    if rows.is_empty() {
+        human.push_str("No stacks.");
+    }
+    Ok(Success::new(
+        json!({ "stacks": rows }),
+        human.trim_end().to_string(),
+    ))
+}

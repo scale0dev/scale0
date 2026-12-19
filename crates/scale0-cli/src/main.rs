@@ -5,11 +5,12 @@ mod cli;
 mod commands;
 mod output;
 mod project;
+mod remote;
 mod runtime;
 mod wiring;
 
 use clap::Parser;
-use cli::{Cli, Command};
+use cli::{Cli, Command, RemoteAction};
 use output::{CliError, Success, emit};
 use std::process::ExitCode;
 
@@ -22,6 +23,9 @@ fn command_name(c: &Command) -> &'static str {
         Command::Ps => "ps",
         Command::Logs { .. } => "logs",
         Command::Dev => "dev",
+        Command::Login { .. } => "login",
+        Command::Logout => "logout",
+        Command::Remote { .. } => "remote",
         Command::Runtime { .. } => "runtime",
     }
 }
@@ -43,6 +47,15 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
             tail,
         } => commands::logs(g, service, follow, tail).await,
         Command::Dev => commands::dev(g).await,
+        Command::Login { ref web, ref api } => remote::login(web, api, g.quiet).await,
+        Command::Logout => remote::logout().await,
+        Command::Remote { action } => match action {
+            RemoteAction::Ps => remote::ps().await,
+            RemoteAction::Up { stack } => remote::up(&stack, g.quiet).await,
+            RemoteAction::Down { stack, confirm } => {
+                remote::down(&stack, confirm.as_deref(), g.quiet).await
+            }
+        },
         Command::Runtime { project, env } => {
             let p = project::Project::at(&project);
             runtime::run(&p, &env).await?;

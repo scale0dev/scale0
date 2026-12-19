@@ -77,6 +77,22 @@ pub enum Command {
     },
     /// `up`, then stream logs until Ctrl-C (containers stay; `down` removes them).
     Dev,
+    /// Sign in to a scale0 control plane (device authorization flow).
+    Login {
+        /// Web app URL (BetterAuth).
+        #[arg(long, env = "SCALE0_WEB_URL", default_value = "https://app.scale0.sh")]
+        web: String,
+        /// Control plane API URL.
+        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.sh")]
+        api: String,
+    },
+    /// Forget the stored credentials.
+    Logout,
+    /// Operate hosted stacks through the control plane.
+    Remote {
+        #[command(subcommand)]
+        action: RemoteAction,
+    },
     /// The long-running agent + proxy process (started by `up`).
     #[command(hide = true)]
     Runtime {
@@ -84,5 +100,21 @@ pub enum Command {
         project: PathBuf,
         #[arg(long)]
         env: String,
+    },
+}
+
+/// Hosted operations. A stack is `<project>/<env>` or its id.
+#[derive(Debug, Subcommand)]
+pub enum RemoteAction {
+    /// List hosted stacks.
+    Ps,
+    /// Converge a hosted stack, streaming progress.
+    Up { stack: String },
+    /// Destroy a hosted stack.
+    Down {
+        stack: String,
+        /// Type the stack as `<project>/<env>` to confirm.
+        #[arg(long)]
+        confirm: Option<String>,
     },
 }
