@@ -67,10 +67,7 @@ pub async fn ensure(
     let g = &b.gate;
     let tags = marker_tags(marker, name);
 
-    let have_role = g
-        .read(op, "iam:GetRole", iam.get_role().role_name(name).send())
-        .await;
-    if is_not_found(&have_role) {
+    if !role_exists(b, op, name).await? {
         let mut c = iam
             .create_role()
             .role_name(name)
@@ -86,8 +83,6 @@ pub async fn ensure(
             Err(e) if matches!(e.kind, ErrorKind::Conflict) => {}
             Err(e) => return Err(e),
         }
-    } else {
-        have_role?;
     }
     g.write(
         op,
@@ -100,16 +95,8 @@ pub async fn ensure(
     )
     .await?;
 
-    let have_profile = g
-        .read(
-            op,
-            "iam:GetInstanceProfile",
-            iam.get_instance_profile()
-                .instance_profile_name(name)
-                .send(),
-        )
-        .await;
-    let attached = if is_not_found(&have_profile) {
+    let have_profile = profile_roles(b, op, name).await?;
+    let attached = if have_profile.is_none() {
         match g
             .write(
                 op,
@@ -127,9 +114,7 @@ pub async fn ensure(
             Err(e) => return Err(e),
         }
     } else {
-        have_profile?
-            .instance_profile()
-            .is_some_and(|p| p.roles().iter().any(|r| r.role_name() == name))
+        have_profile.is_some_and(|rs| rs.iter().any(|r| r == name))
     };
     if !attached {
         match g
@@ -156,33 +141,91 @@ pub async fn ensure(
     Ok(())
 }
 
+/// Whether the role exists, looked up through `ListRoles` under our path.
+///
+/// `GetRole` on a name that does not exist answers `AccessDenied` (not `NoSuchEntity`) under a
+/// path-scoped policy, because IAM cannot resolve the path to authorize it. Listing is allowed by
+/// the access role and pages until the name is found.
+async fn role_exists(b: &Bound, op: &OpContext, name: &str) -> Result<bool, ProviderError> {
+    let mut marker: Option<String> = None;
+    loop {
+        let page = b
+            .gate
+            .read(
+                op,
+                "iam:ListRoles",
+                b.clients
+                    .iam
+                    .list_roles()
+                    .path_prefix(IAM_PATH)
+                    .set_marker(marker.clone())
+                    .send(),
+            )
+            .await?;
+        if page.roles().iter().any(|r| r.role_name() == name) {
+            return Ok(true);
+        }
+        match page.marker() {
+            Some(m) if page.is_truncated() => marker = Some(m.to_string()),
+            _ => return Ok(false),
+        }
+    }
+}
+
+/// The role names attached to the instance profile, or `None` when it does not exist (same
+/// `ListInstanceProfiles` reasoning as [`role_exists`]).
+async fn profile_roles(
+    b: &Bound,
+    op: &OpContext,
+    name: &str,
+) -> Result<Option<Vec<String>>, ProviderError> {
+    let mut marker: Option<String> = None;
+    loop {
+        let page = b
+            .gate
+            .read(
+                op,
+                "iam:ListInstanceProfiles",
+                b.clients
+                    .iam
+                    .list_instance_profiles()
+                    .path_prefix(IAM_PATH)
+                    .set_marker(marker.clone())
+                    .send(),
+            )
+            .await?;
+        if let Some(p) = page
+            .instance_profiles()
+            .iter()
+            .find(|p| p.instance_profile_name() == name)
+        {
+            return Ok(Some(
+                p.roles()
+                    .iter()
+                    .map(|r| r.role_name().to_string())
+                    .collect(),
+            ));
+        }
+        match page.marker() {
+            Some(m) if page.is_truncated() => marker = Some(m.to_string()),
+            _ => return Ok(None),
+        }
+    }
+}
+
 /// Removes profile and role (idempotent; also cleans up orphans of a crashed apply).
 pub async fn delete(b: &Bound, op: &OpContext, name: &str) -> Result<(), ProviderError> {
     let iam = &b.clients.iam;
     let g = &b.gate;
-    let profile = g
-        .read(
-            op,
-            "iam:GetInstanceProfile",
-            iam.get_instance_profile()
-                .instance_profile_name(name)
-                .send(),
-        )
-        .await;
-    if !is_not_found(&profile) {
-        let profile = profile?;
-        for r in profile
-            .instance_profile()
-            .map(|p| p.roles())
-            .unwrap_or_default()
-        {
+    if let Some(attached) = profile_roles(b, op, name).await? {
+        for r in &attached {
             let res = g
                 .write(
                     op,
                     "iam:RemoveRoleFromInstanceProfile",
                     iam.remove_role_from_instance_profile()
                         .instance_profile_name(name)
-                        .role_name(r.role_name())
+                        .role_name(r)
                         .send(),
                 )
                 .await
@@ -204,6 +247,9 @@ pub async fn delete(b: &Bound, op: &OpContext, name: &str) -> Result<(), Provide
         if !is_not_found(&res) {
             res?;
         }
+    }
+    if !role_exists(b, op, name).await? {
+        return Ok(());
     }
     let policies = g
         .read(

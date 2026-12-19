@@ -83,7 +83,7 @@ pub enum EngineError {
     #[error("provider error: {0}")]
     Provider(ProviderError),
     /// Preflight found problems; nothing was changed.
-    #[error("preflight failed: {}", .0.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", "))]
+    #[error("preflight failed: {}", .0.iter().map(|c| match &c.message { Some(m) => format!("{} ({m})", c.name), None => c.name.clone() }).collect::<Vec<_>>().join("; "))]
     PreflightFailed(Vec<PreflightCheck>),
     /// Destructive actions on a protected environment need the plan digest as confirmation.
     #[error(
