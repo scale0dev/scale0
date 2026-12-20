@@ -88,6 +88,12 @@ pub enum Command {
     },
     /// Forget the stored credentials.
     Logout,
+    /// Serve the Model Context Protocol on stdio for AI agents (needs `SCALE0_API_KEY`).
+    Mcp {
+        /// Control plane API URL.
+        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.sh")]
+        api: String,
+    },
     /// Operate hosted stacks through the control plane.
     Remote {
         #[command(subcommand)]

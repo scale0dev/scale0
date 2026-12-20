@@ -3,6 +3,7 @@
 
 mod cli;
 mod commands;
+mod mcp;
 mod output;
 mod project;
 mod remote;
@@ -25,6 +26,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Dev => "dev",
         Command::Login { .. } => "login",
         Command::Logout => "logout",
+        Command::Mcp { .. } => "mcp",
         Command::Remote { .. } => "remote",
         Command::Runtime { .. } => "runtime",
     }
@@ -49,6 +51,10 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
         Command::Dev => commands::dev(g).await,
         Command::Login { ref web, ref api } => remote::login(web, api, g.quiet).await,
         Command::Logout => remote::logout().await,
+        Command::Mcp { ref api } => {
+            mcp::serve(api).await?;
+            Ok(Success::new(serde_json::Value::Null, ""))
+        }
         Command::Remote { action } => match action {
             RemoteAction::Ps => remote::ps().await,
             RemoteAction::Up { stack } => remote::up(&stack, g.quiet).await,
@@ -104,7 +110,7 @@ fn main() -> ExitCode {
         }
     };
     let result = rt.block_on(dispatch(cli));
-    let code = emit(json && name != "runtime", name, result);
+    let code = emit(json && name != "runtime" && name != "mcp", name, result);
     exit(code)
 }
 
