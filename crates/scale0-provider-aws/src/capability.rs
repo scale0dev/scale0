@@ -3,7 +3,7 @@
 //! access role may do. Each stack needs a set of capabilities; the preflight reports any that the
 //! connection was not granted as a typed, actionable failure instead of a raw `AccessDenied`.
 
-use scale0_provider_sdk::ResourceSpec;
+use scale0_provider_sdk::{ErrorKind, ProviderError, ResourceSpec};
 use scale0_spec::StoreKind;
 use std::collections::BTreeSet;
 
@@ -92,6 +92,24 @@ pub fn remediation(cap: &str) -> String {
     )
 }
 
+/// Result of listing something that belongs to an optional capability. Listing is still attempted
+/// when the capability is not granted (objects from before it was removed must be found if the role
+/// can still see them); only then does an access denial mean "nothing visible".
+///
+/// # Errors
+/// Any failure of a granted capability, and any non-permission failure.
+pub fn optional<T>(
+    listed: Result<Vec<T>, ProviderError>,
+    granted: bool,
+) -> Result<Vec<T>, ProviderError> {
+    match listed {
+        Err(e) if !granted && matches!(e.kind, ErrorKind::PermissionDenied { .. }) => {
+            Ok(Vec::new())
+        }
+        other => other,
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -115,5 +133,19 @@ mod tests {
     #[test]
     fn remediation_names_the_capability() {
         assert!(remediation("redis").contains("`redis`"));
+    }
+
+    #[test]
+    fn a_denial_is_empty_only_without_the_capability() {
+        let denied = || -> Result<Vec<u8>, ProviderError> {
+            Err(ProviderError::new(
+                ErrorKind::PermissionDenied { missing: vec![] },
+                "denied",
+            ))
+        };
+        assert_eq!(optional(denied(), false).ok(), Some(vec![]));
+        assert!(optional(denied(), true).is_err());
+        let other = Err::<Vec<u8>, _>(ProviderError::new(ErrorKind::Unsupported, "x"));
+        assert!(optional(other, false).is_err());
     }
 }

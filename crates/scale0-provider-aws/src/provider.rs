@@ -200,9 +200,14 @@ impl AwsSession {
         &self,
         op: &OpContext,
     ) -> Result<Vec<Discovered>, ProviderError> {
-        let mut found = Box::pin(discover::discover_all(&self.bound, op)).await?;
+        let mut found =
+            Box::pin(discover::discover_all(&self.bound, op, self.has_registry())).await?;
         found.extend(Box::pin(chanres::discover_all(&self.bound, op, &self.opts)).await?);
         Ok(dedupe(found))
+    }
+
+    fn has_registry(&self) -> bool {
+        crate::capability::granted(self.opts.capabilities.as_ref(), "registry")
     }
 
     /// The bound clients (live measurement tests read the channel through them).
@@ -431,7 +436,13 @@ impl Session for AwsSession {
                 "session is scoped to a different organization",
             ));
         }
-        let mut found = Box::pin(discover::discover(&self.bound, op, scope)).await?;
+        let mut found = Box::pin(discover::discover(
+            &self.bound,
+            op,
+            scope,
+            self.has_registry(),
+        ))
+        .await?;
         found.extend(Box::pin(chanres::discover(&self.bound, op, &self.opts, scope)).await?);
         Ok(dedupe(found))
     }

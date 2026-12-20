@@ -38,6 +38,7 @@ pub async fn objects(
     b: &Bound,
     op: &OpContext,
     scope: &Scope,
+    registry: bool,
 ) -> Result<Vec<Object>, ProviderError> {
     let ec2 = &b.clients.ec2;
     let g = &b.gate;
@@ -185,7 +186,8 @@ pub async fn objects(
         push("snapshot", x.snapshot_id(), x.tags());
     }
 
-    for (name, tags) in registry::list(b, op, scope).await? {
+    let repos = crate::capability::optional(registry::list(b, op, scope).await, registry)?;
+    for (name, tags) in repos {
         out.push(Object {
             service: "ecr",
             kind: "repository",
@@ -246,11 +248,16 @@ pub async fn discover(
     b: &Bound,
     op: &OpContext,
     scope: &DiscoveryScope,
+    registry: bool,
 ) -> Result<Vec<Discovered>, ProviderError> {
-    Ok(group(objects(b, op, &scope_of(scope)).await?))
+    Ok(group(objects(b, op, &scope_of(scope), registry).await?))
 }
 
 /// Everything scale0-managed in the account/region, whatever its tenant (sweeps, leak reports).
-pub async fn discover_all(b: &Bound, op: &OpContext) -> Result<Vec<Discovered>, ProviderError> {
-    Ok(group(objects(b, op, &Scope::default()).await?))
+pub async fn discover_all(
+    b: &Bound,
+    op: &OpContext,
+    registry: bool,
+) -> Result<Vec<Discovered>, ProviderError> {
+    Ok(group(objects(b, op, &Scope::default(), registry).await?))
 }
