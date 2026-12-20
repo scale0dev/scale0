@@ -158,6 +158,10 @@ pub async fn run_all(h: &dyn ProviderHarness) -> ConformanceReport {
             Err(CaseError::Skip(m)) => Outcome::Skip(m),
         };
         report.results.push(CaseResult { id, title, outcome });
+        // A failed case must not leave a fault armed, or a dead process, for the next one.
+        if let Some(faults) = h.faults() {
+            faults.reset();
+        }
         h.between_runs();
     }
     report
@@ -481,8 +485,10 @@ async fn prv_002(h: &dyn ProviderHarness) -> Case {
                 mode: mode.clone(),
             });
             let first = run_sequence(h, &h.provider(), &t).await;
+            // Readiness polling depends on timing, so a run can make fewer calls than the
+            // measured one and never reach call `n`. Reaching it and succeeding is a failure.
             ensure!(
-                first.is_err(),
+                first.is_err() || faults.calls() < n,
                 "fault at call {n} ({mode:?}) did not interrupt the run"
             );
             faults.revive();
