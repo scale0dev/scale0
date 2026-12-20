@@ -15,9 +15,9 @@ use futures_util::stream::FuturesUnordered;
 use scale0_provider_sdk::{
     ApplyRequest, Capabilities, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope,
     ErrorKind, MarkerBase, Observed, OpContext, OwnershipMode, PreflightRequest, Provider,
-    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Session, TraceFields,
+    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Session, StorePlacement, TraceFields,
 };
-use scale0_spec::{ResolvedStack, StackMode};
+use scale0_spec::{ComputeModel, ResolvedStack, StackMode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -51,7 +51,8 @@ impl Default for EngineConfig {
             poll_interval: Duration::from_secs(2),
             max_polls: 150,
             op_timeout: Duration::from_secs(300),
-            lock_ttl: Duration::from_secs(900),
+            // Longer than the slowest single run: a managed database takes a quarter hour.
+            lock_ttl: Duration::from_secs(3600),
             project_root: None,
         }
     }
@@ -706,6 +707,21 @@ impl Engine {
     }
 }
 
+/// How much longer than usual a resource may take: managed services are created and deleted in
+/// minutes to a quarter of an hour, where a container on a host takes seconds.
+fn patience(spec: &ResourceSpec) -> u32 {
+    let slow = match spec {
+        ResourceSpec::Network(n) => n.multi_zone,
+        ResourceSpec::Store(s) => s.placement == StorePlacement::Managed,
+        ResourceSpec::Workload(w) => w.compute_model == ComputeModel::ManagedContainer,
+        ResourceSpec::Ingress(_) => true,
+        _ => false,
+    };
+    if slow { SLOW } else { 1 }
+}
+
+const SLOW: u32 = 6;
+
 fn make_ctx(
     eng: &Engine,
     t: &Target,
@@ -809,6 +825,13 @@ impl Run<'_> {
 
     fn ctx(&self, what: &str) -> OpContext {
         make_ctx(self.eng, self.t, &self.op_id, &self.cancel, what)
+    }
+
+    /// A context whose deadline is `factor` times the usual one.
+    fn patient_ctx(&self, what: &str, factor: u32) -> OpContext {
+        let mut ctx = self.ctx(what);
+        ctx.deadline = Instant::now() + self.eng.config.op_timeout * factor;
+        ctx
     }
 
     fn emit(&self, e: EngineEvent) {
@@ -1304,7 +1327,10 @@ impl Run<'_> {
             };
             match self
                 .session()?
-                .apply(&req, &self.ctx(&format!("apply:{key}")))
+                .apply(
+                    &req,
+                    &self.patient_ctx(&format!("apply:{key}"), patience(&current)),
+                )
                 .await
             {
                 Ok(o) => break o,
@@ -1371,7 +1397,7 @@ impl Run<'_> {
         let mut polls = 0u32;
         while !obs.status.is_terminal() {
             polls += 1;
-            if polls > self.eng.config.max_polls {
+            if polls > self.eng.config.max_polls.saturating_mul(patience(&current)) {
                 return self
                     .fail_node(
                         key,
@@ -1487,7 +1513,7 @@ impl Run<'_> {
             attempt += 1;
             match self
                 .session()?
-                .delete(resource, &self.ctx(&format!("delete:{key}")))
+                .delete(resource, &self.patient_ctx(&format!("delete:{key}"), SLOW))
                 .await
             {
                 Ok(()) => break,

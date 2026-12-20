@@ -225,7 +225,7 @@ pub fn group(objs: Vec<Object>) -> Vec<Discovered> {
         .map(|(marker, mut members)| {
             // The primary object names the resource; orphaned children still report.
             members.sort_by_key(|o| match o.kind {
-                "instance" | "repository" | "vpc" => 0,
+                "instance" | "repository" | "vpc" | "service" | "database" | "load-balancer" => 0,
                 _ => 1,
             });
             let external_id = members.first().map(|o| o.id.clone()).unwrap_or_default();
@@ -250,7 +250,10 @@ pub async fn discover(
     scope: &DiscoveryScope,
     registry: bool,
 ) -> Result<Vec<Discovered>, ProviderError> {
-    Ok(group(objects(b, op, &scope_of(scope), registry).await?))
+    let scope = scope_of(scope);
+    let mut found = objects(b, op, &scope, registry).await?;
+    found.extend(Box::pin(crate::managed::objects(b, op, &scope)).await?);
+    Ok(group(found))
 }
 
 /// Everything scale0-managed in the account/region, whatever its tenant (sweeps, leak reports).

@@ -3,14 +3,14 @@
 
 use crate::common::{PROVIDER_DATA_VERSION, Scope};
 use crate::connect::{Bound, bind};
-use crate::{chanres, discover, host, network, registry};
+use crate::{balancer, chanres, containers, database, discover, host, network, registry};
 use async_trait::async_trait;
 use scale0_provider_sdk::{
     API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Branching, Capabilities,
     ColdStartClass, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope, ErrorKind,
     IngressSupport, Lifecycle, NetworkSupport, Observed, OpContext, OwnershipMode, PreflightCheck,
-    PreflightReport, PreflightRequest, Provider, ProviderError, ProviderId, ResourceKind,
-    ResourceRef, ResourceSpec, ScaleToZero, Session, StoreSupport,
+    PreflightReport, PreflightRequest, Provider, ProviderError, ProviderId, ResourceKey,
+    ResourceKind, ResourceRef, ResourceSpec, ScaleToZero, Session, StorePlacement, StoreSupport,
 };
 use scale0_spec::{ComputeModel, StoreKind};
 use std::collections::BTreeMap;
@@ -33,6 +33,12 @@ pub struct AwsOptions {
     pub channel_bucket: Option<String>,
     /// Key prefix inside the channel bucket.
     pub channel_prefix: String,
+    /// Host names, besides the config's own domains, that a public service answers to.
+    pub public_names: Vec<String>,
+    /// Writes certificate proofs where we hold the zone.
+    pub dns: Option<Arc<dyn scale0_provider_sdk::DnsPublisher>>,
+    /// Directory local build contexts are relative to (managed builds upload them).
+    pub context_root: Option<std::path::PathBuf>,
     /// Capabilities the customer granted (`None`: not restricted). A stack that needs one that is
     /// missing fails the preflight with an actionable message (ENG-03 AWS section 10).
     pub capabilities: Option<std::collections::BTreeSet<String>>,
@@ -75,7 +81,7 @@ pub fn capabilities() -> Capabilities {
         ["kind"].into_iter().map(String::from).collect(),
     );
     let mut stores = BTreeMap::new();
-    stores.insert(StoreKind::Postgres, StoreSupport::SelfHostedOnHost);
+    stores.insert(StoreKind::Postgres, StoreSupport::Both);
     stores.insert(StoreKind::Redis, StoreSupport::SelfHostedOnHost);
     let mut ownership = BTreeMap::new();
     for k in [
@@ -90,7 +96,7 @@ pub fn capabilities() -> Capabilities {
         ownership.insert(k, OwnershipMode::Tags);
     }
     Capabilities {
-        compute_models: [ComputeModel::HostAgent].into(),
+        compute_models: [ComputeModel::HostAgent, ComputeModel::ManagedContainer].into(),
         stores,
         gpu: None,
         spot: false,
@@ -100,7 +106,7 @@ pub fn capabilities() -> Capabilities {
             adopt_existing: false,
             multi_zone: true,
         },
-        ingress: IngressSupport::HostProxy,
+        ingress: IngressSupport::Both,
         volumes: true,
         registry: true,
         scale_to_zero: ScaleToZero::ContainerLevel,
@@ -202,12 +208,21 @@ impl AwsSession {
     ) -> Result<Vec<Discovered>, ProviderError> {
         let mut found =
             Box::pin(discover::discover_all(&self.bound, op, self.has_registry())).await?;
+        if self.has_containers() {
+            let every = Scope::default();
+            let managed = Box::pin(crate::managed::objects(&self.bound, op, &every));
+            found.extend(discover::group(managed.await?));
+        }
         found.extend(Box::pin(chanres::discover_all(&self.bound, op, &self.opts)).await?);
         Ok(dedupe(found))
     }
 
     fn has_registry(&self) -> bool {
         crate::capability::granted(self.opts.capabilities.as_ref(), "registry")
+    }
+
+    fn has_containers(&self) -> bool {
+        crate::capability::granted(self.opts.capabilities.as_ref(), "containers")
     }
 
     /// The bound clients (live measurement tests read the channel through them).
@@ -237,6 +252,33 @@ fn dedupe(found: Vec<Discovered>) -> Vec<Discovered> {
             ))
         })
         .collect()
+}
+
+impl AwsSession {
+    async fn observe_managed(
+        &self,
+        key: &ResourceKey,
+        op: &OpContext,
+    ) -> Result<Option<Observed>, ProviderError> {
+        let b = &self.bound;
+        match key.kind() {
+            ResourceKind::Workload => containers::observe(b, op, key).await,
+            ResourceKind::Store => database::observe(b, op, key).await,
+            ResourceKind::Ingress => balancer::observe(b, op, key).await,
+            _ => Ok(None),
+        }
+    }
+
+    /// Removes the managed side of a resource, including leftovers of a failed `apply`.
+    async fn delete_managed(&self, key: &ResourceKey, op: &OpContext) -> Result<(), ProviderError> {
+        let b = &self.bound;
+        match key.kind() {
+            ResourceKind::Workload => containers::delete(b, op, key).await,
+            ResourceKind::Store => database::delete(b, op, key).await,
+            ResourceKind::Ingress => balancer::delete(b, op, &self.opts, key).await,
+            _ => Ok(()),
+        }
+    }
 }
 
 fn unsupported(kind: ResourceKind) -> ProviderError {
@@ -356,7 +398,14 @@ impl Session for AwsSession {
             ResourceKind::Workload
             | ResourceKind::Store
             | ResourceKind::Volume
-            | ResourceKind::Ingress => chanres::observe(b, op, &self.opts, resource).await,
+            | ResourceKind::Ingress => {
+                if self.has_containers()
+                    && let Some(o) = Box::pin(self.observe_managed(&resource.key, op)).await?
+                {
+                    return Ok(Some(o));
+                }
+                chanres::observe(b, op, &self.opts, resource).await
+            }
             other => Err(unsupported(other)),
         }
     }
@@ -393,6 +442,21 @@ impl Session for AwsSession {
                 .await
             }
             ResourceSpec::Host(h) => Box::pin(host::apply(b, op, &self.opts, &scope, req, h)).await,
+            ResourceSpec::Workload(w) if w.compute_model == ComputeModel::ManagedContainer => {
+                Box::pin(containers::apply(b, op, &self.opts, req, w)).await
+            }
+            ResourceSpec::Store(s) if s.placement == StorePlacement::Managed => {
+                Box::pin(database::apply(b, op, req, s)).await
+            }
+            // A managed service is what reports a cluster.
+            ResourceSpec::Ingress(i)
+                if req
+                    .dependencies
+                    .get(&i.target)
+                    .is_some_and(|o| o.provider_data.value.get("cluster").is_some()) =>
+            {
+                Box::pin(balancer::apply(b, op, &self.opts, req, i)).await
+            }
             ResourceSpec::Workload(_)
             | ResourceSpec::Store(_)
             | ResourceSpec::Volume(_)
@@ -427,7 +491,12 @@ impl Session for AwsSession {
             ResourceKind::Workload
             | ResourceKind::Store
             | ResourceKind::Volume
-            | ResourceKind::Ingress => Box::pin(chanres::delete(b, op, &self.opts, resource)).await,
+            | ResourceKind::Ingress => {
+                if self.has_containers() {
+                    Box::pin(self.delete_managed(&resource.key, op)).await?;
+                }
+                Box::pin(chanres::delete(b, op, &self.opts, resource)).await
+            }
             other => Err(unsupported(other)),
         };
         r.map_err(|e| e.for_resource(&resource.key))

@@ -532,7 +532,7 @@ mod tests {
         let repo = Repo {
             name: "s0-x".into(),
             uri: "host/s0-x".into(),
-            arn: "arn:aws:ecr:us-east-1:000000000000:repository/s0-x".into(),
+            arn: concat!("arn:aws:ecr:us-east-1:", "000000000000", ":repository/s0-x").into(),
         };
         let p = policy(&repo, None);
         assert!(p.contains("log-group:/aws/codebuild/s0-x:*"));

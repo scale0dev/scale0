@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Network` → VPC + internet gateway + public route table + two public subnets + host
-//! security group (ENG-03 AWS §5.1). No NAT gateway: the eco topology never needs one.
+//! security group (ENG-03 AWS §5.1). A `multi_zone` (prod) network adds two private subnets,
+//! one NAT gateway with its elastic IP, the security group the tasks share and the cluster they
+//! run in (ENG-12 §1); eco never pays for any of it.
 //!
 //! Every object is found by its scale0 tags, never by a stored id, so an `apply` that
 //! died half-way converges and `delete` also removes orphans.
@@ -12,16 +14,19 @@ use crate::common::{
 use crate::connect::Bound;
 use crate::tags::{marker_from_tags, marker_tags, object_name};
 use aws_sdk_ec2::types::{
-    Filter, IpPermission, IpRange, ResourceType, RouteTable, SecurityGroup, Subnet, Vpc,
+    DomainType, Filter, IpPermission, IpRange, NatGateway, NatGatewayState, ResourceType,
+    RouteTable, SecurityGroup, Subnet, UserIdGroupPair, Vpc,
 };
 use scale0_provider_sdk::{
-    ApplyOutcome, ApplyRequest, ErrorKind, Exposure, NetworkSpec, Observed, OpContext, Outputs,
-    ProviderData, ProviderError, ResourceKey, Status,
+    ApplyOutcome, ApplyRequest, ErrorKind, Exposure, MarkerBase, NetworkSpec, Observed, OpContext,
+    Outputs, ProviderData, ProviderError, ResourceKey, Status,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 const SUBNET_PARTS: [&str; 2] = ["subnet-a", "subnet-b"];
+const PRIVATE_PARTS: [&str; 2] = ["priv-a", "priv-b"];
 
 /// What the `Host` needs from its network, carried in `provider_data`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +38,15 @@ pub struct NetworkData {
     pub security_group_id: String,
     /// `(subnet id, availability zone)` in preference order.
     pub subnets: Vec<(String, String)>,
+    /// Prod only: subnets without a route from the internet.
+    #[serde(default)]
+    pub private_subnets: Vec<(String, String)>,
+    /// Prod only: the group every task of the stack carries.
+    #[serde(default)]
+    pub tasks_security_group_id: Option<String>,
+    /// Prod only.
+    #[serde(default)]
+    pub cluster: Option<String>,
 }
 
 /// Everything currently found for one network, possibly partial.
@@ -43,6 +57,9 @@ pub struct Found {
     pub route_tables: Vec<RouteTable>,
     pub subnets: Vec<Subnet>,
     pub groups: Vec<SecurityGroup>,
+    pub nats: Vec<NatGateway>,
+    pub eips: Vec<String>,
+    pub cluster: Option<String>,
 }
 
 impl Found {
@@ -52,10 +69,54 @@ impl Found {
             && self.route_tables.is_empty()
             && self.subnets.is_empty()
             && self.groups.is_empty()
+            && self.nats.is_empty()
+            && self.eips.is_empty()
+            && self.cluster.is_none()
     }
 }
 
-pub async fn find(b: &Bound, op: &OpContext, scope: &Scope) -> Result<Found, ProviderError> {
+fn part_of(tags: &[aws_sdk_ec2::types::Tag]) -> Option<String> {
+    tags_to_map(tags).get(TAG_PART).cloned()
+}
+
+/// The cluster of a network is named after it, so it is found without a tag query.
+#[must_use]
+pub fn cluster_name(base: &MarkerBase) -> String {
+    object_name(base, "ecs", "stack", 255)
+}
+
+async fn find_cluster(
+    b: &Bound,
+    op: &OpContext,
+    name: &str,
+) -> Result<Option<String>, ProviderError> {
+    let r = b
+        .gate
+        .read(
+            op,
+            "ecs:DescribeClusters",
+            b.clients.ecs.describe_clusters().clusters(name).send(),
+        )
+        .await;
+    match r {
+        Ok(o) => Ok(o
+            .clusters()
+            .iter()
+            .find(|c| c.status() == Some("ACTIVE"))
+            .and_then(|c| c.cluster_name())
+            .map(str::to_string)),
+        // A connection without the `containers` capability cannot have created one.
+        Err(e) if matches!(e.kind, ErrorKind::PermissionDenied { .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+pub async fn find(
+    b: &Bound,
+    op: &OpContext,
+    scope: &Scope,
+    cluster: &str,
+) -> Result<Found, ProviderError> {
     let ec2 = &b.clients.ec2;
     let vpcs = b
         .gate
@@ -83,7 +144,7 @@ pub async fn find(b: &Bound, op: &OpContext, scope: &Scope) -> Result<Found, Pro
             op,
             "ec2:DescribeRouteTables",
             ec2.describe_route_tables()
-                .set_filters(Some(scope.ec2_filters(Some("rtb"))))
+                .set_filters(Some(scope.ec2_filters(None)))
                 .send(),
         )
         .await?;
@@ -103,11 +164,48 @@ pub async fn find(b: &Bound, op: &OpContext, scope: &Scope) -> Result<Found, Pro
             op,
             "ec2:DescribeSecurityGroups",
             ec2.describe_security_groups()
-                .set_filters(Some(scope.ec2_filters(Some("sg"))))
+                .set_filters(Some(scope.ec2_filters(None)))
+                .send(),
+        )
+        .await?;
+    let nats = b
+        .gate
+        .read(
+            op,
+            "ec2:DescribeNatGateways",
+            ec2.describe_nat_gateways()
+                .set_filter(Some(scope.ec2_filters(Some("nat"))))
+                .send(),
+        )
+        .await?;
+    let eips = b
+        .gate
+        .read(
+            op,
+            "ec2:DescribeAddresses",
+            ec2.describe_addresses()
+                .set_filters(Some(scope.ec2_filters(Some("eip"))))
                 .send(),
         )
         .await?;
     Ok(Found {
+        cluster: find_cluster(b, op, cluster).await?,
+        nats: nats
+            .nat_gateways()
+            .iter()
+            .filter(|n| {
+                !matches!(
+                    n.state(),
+                    Some(NatGatewayState::Deleted | NatGatewayState::Failed)
+                )
+            })
+            .cloned()
+            .collect(),
+        eips: eips
+            .addresses()
+            .iter()
+            .filter_map(|a| a.allocation_id().map(str::to_string))
+            .collect(),
         vpc: vpcs.vpcs().first().cloned(),
         igws: igws
             .internet_gateways()
@@ -120,13 +218,14 @@ pub async fn find(b: &Bound, op: &OpContext, scope: &Scope) -> Result<Found, Pro
     })
 }
 
-fn data_of(f: &Found) -> Option<NetworkData> {
-    let vpc = f.vpc.as_ref()?;
-    let mut subnets: Vec<(String, String, String)> = f
+/// `(subnet id, zone)` of the subnets whose part is one of `parts`, in part order.
+fn subnets_of(f: &Found, parts: &[&str]) -> Vec<(String, String)> {
+    let mut v: Vec<(String, String, String)> = f
         .subnets
         .iter()
         .filter_map(|s| {
-            let part = tags_to_map(s.tags()).get(TAG_PART).cloned()?;
+            let part = part_of(s.tags())?;
+            parts.contains(&part.as_str()).then_some(())?;
             Some((
                 part,
                 s.subnet_id()?.to_string(),
@@ -134,7 +233,25 @@ fn data_of(f: &Found) -> Option<NetworkData> {
             ))
         })
         .collect();
-    subnets.sort();
+    v.sort();
+    v.into_iter().map(|(_, id, az)| (id, az)).collect()
+}
+
+fn table_of<'a>(f: &'a Found, part: &str) -> Option<&'a RouteTable> {
+    f.route_tables
+        .iter()
+        .find(|r| part_of(r.tags()).as_deref() == Some(part))
+}
+
+fn group_of<'a>(f: &'a Found, part: &str) -> Option<&'a SecurityGroup> {
+    f.groups
+        .iter()
+        .find(|g| part_of(g.tags()).as_deref() == Some(part))
+}
+
+fn data_of(f: &Found) -> Option<NetworkData> {
+    let vpc = f.vpc.as_ref()?;
+    let subnets = subnets_of(f, &SUBNET_PARTS);
     if subnets.len() != SUBNET_PARTS.len() {
         return None;
     }
@@ -142,9 +259,14 @@ fn data_of(f: &Found) -> Option<NetworkData> {
         vpc_id: vpc.vpc_id()?.to_string(),
         cidr: vpc.cidr_block()?.to_string(),
         igw_id: f.igws.first()?.clone(),
-        route_table_id: f.route_tables.first()?.route_table_id()?.to_string(),
-        security_group_id: f.groups.first()?.group_id()?.to_string(),
-        subnets: subnets.into_iter().map(|(_, id, az)| (id, az)).collect(),
+        route_table_id: table_of(f, "rtb")?.route_table_id()?.to_string(),
+        security_group_id: group_of(f, "sg")?.group_id()?.to_string(),
+        subnets,
+        private_subnets: subnets_of(f, &PRIVATE_PARTS),
+        tasks_security_group_id: group_of(f, "sg-tasks")
+            .and_then(|g| g.group_id())
+            .map(str::to_string),
+        cluster: f.cluster.clone(),
     })
 }
 
@@ -182,7 +304,7 @@ pub async fn observe(
     scope: &Scope,
     key: &ResourceKey,
 ) -> Result<Option<Observed>, ProviderError> {
-    let f = find(b, op, scope).await?;
+    let f = find(b, op, scope, &cluster_name(&op.marker)).await?;
     Ok(observed(key, &f))
 }
 
@@ -294,7 +416,8 @@ pub async fn apply(
 ) -> Result<ApplyOutcome, ProviderError> {
     let ec2 = &b.clients.ec2;
     let g = &b.gate;
-    let mut f = find(b, op, scope).await?;
+    let cluster = cluster_name(&op.marker);
+    let f = find(b, op, scope, &cluster).await?;
 
     // VPC
     let vpc_name = object_name(&op.marker, "vpc", &spec.name, 63);
@@ -402,7 +525,7 @@ pub async fn apply(
     }
 
     // Route table with the default route through the gateway
-    let rtb = if let Some(r) = f.route_tables.first() {
+    let rtb = if let Some(r) = table_of(&f, "rtb") {
         r.clone()
     } else {
         let out = g
@@ -545,8 +668,8 @@ pub async fn apply(
     }
 
     // Security group: only the proxy ports are reachable from the internet.
-    let sg = if let Some(s) = f.groups.pop() {
-        s
+    let sg = if let Some(s) = group_of(&f, "sg") {
+        s.clone()
     } else {
         let name = object_name(&op.marker, "sg", &spec.name, 255);
         let out = g
@@ -619,6 +742,27 @@ pub async fn apply(
         }
     }
 
+    if spec.multi_zone {
+        let public_a = find(b, op, scope, &cluster)
+            .await
+            .map(|f| subnets_of(&f, &SUBNET_PARTS))?;
+        Box::pin(apply_private(
+            b,
+            op,
+            req,
+            spec,
+            &Private {
+                vpc_id: &vpc_id,
+                vpc_cidr: &vpc_cidr,
+                zones: &zone_names,
+                public_subnet: public_a.first().map(|(id, _)| id.as_str()),
+                cluster: &cluster,
+            },
+            &f,
+        ))
+        .await?;
+    }
+
     // Commit point: the spec hash tag marks the network fully converged.
     let mut commit = BTreeMap::new();
     commit.insert(TAG_SPEC_HASH.to_string(), req.spec_hash.clone());
@@ -632,10 +776,351 @@ pub async fn apply(
     )
     .await?;
 
-    let f = find(b, op, scope).await?;
+    let f = find(b, op, scope, &cluster).await?;
     observed(&req.key, &f)
         .map(ApplyOutcome::new)
         .ok_or_else(|| ProviderError::internal("network vanished right after apply"))
+}
+
+/// What the private tier of a prod network builds on.
+struct Private<'a> {
+    vpc_id: &'a str,
+    vpc_cidr: &'a str,
+    zones: &'a [String],
+    public_subnet: Option<&'a str>,
+    cluster: &'a str,
+}
+
+async fn pause(op: &OpContext, secs: u64) -> Result<(), ProviderError> {
+    op.check()?;
+    op.guard(async {
+        tokio::time::sleep(Duration::from_secs(secs)).await;
+        Ok(())
+    })
+    .await
+}
+
+async fn nat_state(
+    b: &Bound,
+    op: &OpContext,
+    id: &str,
+) -> Result<Option<NatGatewayState>, ProviderError> {
+    let r = b
+        .gate
+        .read(
+            op,
+            "ec2:DescribeNatGateways",
+            b.clients
+                .ec2
+                .describe_nat_gateways()
+                .nat_gateway_ids(id)
+                .send(),
+        )
+        .await;
+    match r {
+        Ok(o) => Ok(o.nat_gateways().first().and_then(|n| n.state().cloned())),
+        Err(e) if matches!(e.kind, ErrorKind::NotFound) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// Private subnets, elastic IP, NAT gateway, private routes, task group and cluster.
+#[allow(clippy::too_many_lines)]
+async fn apply_private(
+    b: &Bound,
+    op: &OpContext,
+    req: &ApplyRequest,
+    spec: &NetworkSpec,
+    p: &Private<'_>,
+    f: &Found,
+) -> Result<(), ProviderError> {
+    let ec2 = &b.clients.ec2;
+    let g = &b.gate;
+    let name_of = |part: &str| object_name(&op.marker, part, &spec.name, 63);
+    let (net, _) = parse_cidr(p.vpc_cidr)
+        .ok_or_else(|| ProviderError::internal("unreadable network range"))?;
+
+    let allocation = if let Some(id) = f.eips.first() {
+        id.clone()
+    } else {
+        g.write(
+            op,
+            "ec2:AllocateAddress",
+            ec2.allocate_address()
+                .domain(DomainType::Vpc)
+                .tag_specifications(tag_spec(
+                    ResourceType::ElasticIp,
+                    &part_tags(req, &name_of("eip"), "eip"),
+                ))
+                .send(),
+        )
+        .await?
+        .allocation_id()
+        .ok_or_else(|| ProviderError::internal("AllocateAddress returned no id"))?
+        .to_string()
+    };
+
+    let live = f
+        .nats
+        .iter()
+        .find(|n| !matches!(n.state(), Some(NatGatewayState::Deleting)));
+    let nat_id = if let Some(n) = live {
+        n.nat_gateway_id().unwrap_or_default().to_string()
+    } else {
+        let subnet = p
+            .public_subnet
+            .ok_or_else(|| ProviderError::internal("no public subnet for the NAT gateway"))?;
+        g.write(
+            op,
+            "ec2:CreateNatGateway",
+            ec2.create_nat_gateway()
+                .subnet_id(subnet)
+                .allocation_id(&allocation)
+                .tag_specifications(tag_spec(
+                    ResourceType::Natgateway,
+                    &part_tags(req, &name_of("nat"), "nat"),
+                ))
+                .send(),
+        )
+        .await?
+        .nat_gateway()
+        .and_then(|n| n.nat_gateway_id())
+        .ok_or_else(|| ProviderError::internal("CreateNatGateway returned no id"))?
+        .to_string()
+    };
+
+    let rtb = if let Some(r) = table_of(f, "prtb") {
+        r.clone()
+    } else {
+        g.write(
+            op,
+            "ec2:CreateRouteTable",
+            ec2.create_route_table()
+                .vpc_id(p.vpc_id)
+                .tag_specifications(tag_spec(
+                    ResourceType::RouteTable,
+                    &part_tags(req, &name_of("prtb"), "prtb"),
+                ))
+                .send(),
+        )
+        .await?
+        .route_table()
+        .cloned()
+        .ok_or_else(|| ProviderError::internal("CreateRouteTable returned no table"))?
+    };
+    let rtb_id = rtb.route_table_id().unwrap_or_default().to_string();
+
+    for (i, part) in PRIVATE_PARTS.iter().enumerate() {
+        let existing = f
+            .subnets
+            .iter()
+            .find(|s| part_of(s.tags()).as_deref() == Some(*part));
+        let subnet_id = if let Some(s) = existing {
+            s.subnet_id().unwrap_or_default().to_string()
+        } else {
+            let offset = (SUBNET_PARTS.len() + i) as u32 * 256;
+            g.write(
+                op,
+                "ec2:CreateSubnet",
+                ec2.create_subnet()
+                    .vpc_id(p.vpc_id)
+                    .cidr_block(fmt_cidr(net + offset, 24))
+                    .availability_zone(p.zones.get(i).cloned().unwrap_or_default())
+                    .tag_specifications(tag_spec(
+                        ResourceType::Subnet,
+                        &part_tags(req, &name_of(part), part),
+                    ))
+                    .send(),
+            )
+            .await?
+            .subnet()
+            .and_then(|s| s.subnet_id())
+            .ok_or_else(|| ProviderError::internal("CreateSubnet returned no id"))?
+            .to_string()
+        };
+        if !rtb
+            .associations()
+            .iter()
+            .any(|a| a.subnet_id() == Some(subnet_id.as_str()))
+        {
+            g.write(
+                op,
+                "ec2:AssociateRouteTable",
+                ec2.associate_route_table()
+                    .route_table_id(&rtb_id)
+                    .subnet_id(&subnet_id)
+                    .send(),
+            )
+            .await?;
+        }
+    }
+
+    // A route needs an available gateway, which takes a minute or two.
+    loop {
+        match nat_state(b, op, &nat_id).await? {
+            Some(NatGatewayState::Available) => break,
+            Some(NatGatewayState::Pending) | None => pause(op, 5).await?,
+            Some(other) => {
+                return Err(ProviderError::new(
+                    ErrorKind::Transient,
+                    format!("the NAT gateway is {other}"),
+                ));
+            }
+        }
+    }
+    let routed = rtb.routes().iter().any(|r| {
+        r.destination_cidr_block() == Some("0.0.0.0/0")
+            && r.nat_gateway_id() == Some(nat_id.as_str())
+    });
+    if !routed {
+        let created = g
+            .write(
+                op,
+                "ec2:CreateRoute",
+                ec2.create_route()
+                    .route_table_id(&rtb_id)
+                    .destination_cidr_block("0.0.0.0/0")
+                    .nat_gateway_id(&nat_id)
+                    .send(),
+            )
+            .await;
+        match created {
+            Ok(_) => {}
+            // A route to an earlier gateway is still there.
+            Err(e) if matches!(e.kind, ErrorKind::Conflict | ErrorKind::Internal) => {
+                g.write(
+                    op,
+                    "ec2:ReplaceRoute",
+                    ec2.replace_route()
+                        .route_table_id(&rtb_id)
+                        .destination_cidr_block("0.0.0.0/0")
+                        .nat_gateway_id(&nat_id)
+                        .send(),
+                )
+                .await?;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+
+    let group = if let Some(s) = group_of(f, "sg-tasks") {
+        s.group_id().unwrap_or_default().to_string()
+    } else {
+        let name = object_name(&op.marker, "sgt", &spec.name, 255);
+        g.write(
+            op,
+            "ec2:CreateSecurityGroup",
+            ec2.create_security_group()
+                .group_name(&name)
+                .description("scale0 tasks of one stack")
+                .vpc_id(p.vpc_id)
+                .tag_specifications(tag_spec(
+                    ResourceType::SecurityGroup,
+                    &part_tags(req, &name, "sg-tasks"),
+                ))
+                .send(),
+        )
+        .await?
+        .group_id()
+        .ok_or_else(|| ProviderError::internal("CreateSecurityGroup returned no id"))?
+        .to_string()
+    };
+    // Services of the stack reach each other; nothing else does.
+    let from_itself = IpPermission::builder()
+        .ip_protocol("-1")
+        .user_id_group_pairs(UserIdGroupPair::builder().group_id(&group).build())
+        .build();
+    let r = g
+        .write(
+            op,
+            "ec2:AuthorizeSecurityGroupIngress",
+            ec2.authorize_security_group_ingress()
+                .group_id(&group)
+                .ip_permissions(from_itself)
+                .send(),
+        )
+        .await;
+    if let Err(e) = r
+        && !matches!(e.kind, ErrorKind::Conflict)
+    {
+        return Err(e);
+    }
+
+    if f.cluster.is_none() {
+        let tags = marker_tags(&req.marker, p.cluster)
+            .into_iter()
+            .map(|(k, v)| aws_sdk_ecs::types::Tag::builder().key(k).value(v).build())
+            .collect();
+        g.write(
+            op,
+            "ecs:CreateCluster",
+            b.clients
+                .ecs
+                .create_cluster()
+                .cluster_name(p.cluster)
+                .set_tags(Some(tags))
+                .send(),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// The billed parts first: cluster, NAT gateway, then (once it is gone) its elastic IP.
+async fn delete_private(b: &Bound, op: &OpContext, f: &Found) -> Result<(), ProviderError> {
+    let ec2 = &b.clients.ec2;
+    let g = &b.gate;
+    if let Some(cluster) = &f.cluster {
+        retry_dependency(op, || async {
+            ignore_not_found(
+                g.write(
+                    op,
+                    "ecs:DeleteCluster",
+                    b.clients.ecs.delete_cluster().cluster(cluster).send(),
+                )
+                .await
+                .map(|_| ()),
+            )
+        })
+        .await?;
+    }
+    for nat in &f.nats {
+        let Some(id) = nat.nat_gateway_id() else {
+            continue;
+        };
+        if !matches!(nat.state(), Some(NatGatewayState::Deleting)) {
+            ignore_not_found(
+                g.write(
+                    op,
+                    "ec2:DeleteNatGateway",
+                    ec2.delete_nat_gateway().nat_gateway_id(id).send(),
+                )
+                .await
+                .map(|_| ()),
+            )?;
+        }
+        while !matches!(
+            nat_state(b, op, id).await?,
+            None | Some(NatGatewayState::Deleted | NatGatewayState::Failed)
+        ) {
+            pause(op, 5).await?;
+        }
+    }
+    for allocation in &f.eips {
+        retry_dependency(op, || async {
+            ignore_not_found(
+                g.write(
+                    op,
+                    "ec2:ReleaseAddress",
+                    ec2.release_address().allocation_id(allocation).send(),
+                )
+                .await
+                .map(|_| ()),
+            )
+        })
+        .await?;
+    }
+    Ok(())
 }
 
 /// Removes every object of the scope, children first. Safe to re-run and to run on
@@ -643,10 +1128,11 @@ pub async fn apply(
 pub async fn delete(b: &Bound, op: &OpContext, scope: &Scope) -> Result<(), ProviderError> {
     let ec2 = &b.clients.ec2;
     let g = &b.gate;
-    let f = find(b, op, scope).await?;
+    let f = find(b, op, scope, &cluster_name(&op.marker)).await?;
     if f.is_empty() {
         return Ok(());
     }
+    delete_private(b, op, &f).await?;
     for sg in &f.groups {
         if let Some(id) = sg.group_id() {
             retry_dependency(op, || async {

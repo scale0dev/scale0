@@ -6,6 +6,7 @@
 
 pub mod capabilities;
 pub mod context;
+mod dns;
 pub mod error;
 pub mod ids;
 pub mod marker;
@@ -19,6 +20,7 @@ pub use capabilities::{
     OwnershipMode, ScaleToZero, StoreSupport,
 };
 pub use context::{AuthSpec, Connection, OpContext, TraceFields};
+pub use dns::DnsPublisher;
 pub use error::{BoxedError, ErrorKind, ProviderError, RetryHint};
 pub use ids::{OrgId, ProviderId, ResourceKey, ResourceKind, StackId};
 pub use marker::{MANAGED_BY, MarkerBase, OwnershipMarker};

@@ -65,7 +65,13 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "DeleteConflict"
         | "VolumeInUse"
         | "InvalidGroup.InUse"
-        | "InvalidSubnet.InUse" => ErrorKind::DependencyViolation,
+        | "InvalidSubnet.InUse"
+        | "InvalidDBInstanceState"
+        | "InvalidDBInstanceStateFault"
+        | "InvalidDBSubnetGroupStateFault"
+        | "InvalidIPAddress.InUse"
+        | "ClusterContainsServicesException"
+        | "ClusterContainsTasksException" => ErrorKind::DependencyViolation,
         "InvalidParameterValue"
         | "InvalidParameter"
         | "InvalidParameterException"
@@ -101,6 +107,10 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "BucketAlreadyOwnedByYou"
         | "RepositoryAlreadyExistsException"
         | "ResourceAlreadyExistsException"
+        | "ParameterAlreadyExists"
+        | "DuplicateLoadBalancerName"
+        | "DuplicateTargetGroupName"
+        | "DuplicateListener"
         | "ConditionalRequestConflict"
         | "InvalidKeyPair.Duplicate"
         | "InvalidGroup.Duplicate"
@@ -130,8 +140,19 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "InternalServerError"
         | "BadGateway"
         | "GatewayTimeout" => ErrorKind::Transient,
-        c if c.ends_with(".NotFound") || c.ends_with("NotFound") => ErrorKind::NotFound,
-        c if c.ends_with(".Duplicate") || c.ends_with(".AlreadyExists") => ErrorKind::Conflict,
+        c if c.ends_with(".NotFound")
+            || c.ends_with("NotFound")
+            || c.ends_with("NotFoundException")
+            || c.ends_with("NotFoundFault") =>
+        {
+            ErrorKind::NotFound
+        }
+        c if c.ends_with(".Duplicate")
+            || c.ends_with("AlreadyExists")
+            || c.ends_with("AlreadyExistsFault") =>
+        {
+            ErrorKind::Conflict
+        }
         c if c.ends_with("LimitExceeded") || c.ends_with("LimitExceededException") => {
             ErrorKind::QuotaExceeded {
                 quota: c.to_string(),

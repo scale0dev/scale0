@@ -3,14 +3,21 @@
 //! access role may do. Each stack needs a set of capabilities; the preflight reports any that the
 //! connection was not granted as a typed, actionable failure instead of a raw `AccessDenied`.
 
-use scale0_provider_sdk::{ErrorKind, ProviderError, ResourceSpec};
-use scale0_spec::StoreKind;
+use scale0_provider_sdk::{ErrorKind, ProviderError, ResourceSpec, StorePlacement};
+use scale0_spec::{ComputeModel, StoreKind};
 use std::collections::BTreeSet;
 
 /// Every capability id. The customer-facing policy source `infra/aws-capabilities.json` (private
 /// repository) must define exactly these; a test there enforces it.
 pub const ALL: &[&str] = &[
-    "core", "compute", "registry", "postgres", "redis", "domains", "gpu",
+    "core",
+    "compute",
+    "registry",
+    "postgres",
+    "redis",
+    "domains",
+    "gpu",
+    "containers",
 ];
 
 /// Capabilities a resource spec needs, `core` excluded (it is always present).
@@ -18,7 +25,11 @@ pub const ALL: &[&str] = &[
 pub fn required_by(spec: &ResourceSpec) -> BTreeSet<&'static str> {
     let mut need = BTreeSet::new();
     match spec {
-        ResourceSpec::Network(_) => {}
+        ResourceSpec::Network(n) => {
+            if n.multi_zone {
+                need.insert("containers");
+            }
+        }
         ResourceSpec::Host(h) => {
             need.insert("compute");
             if h.gpu.is_some() {
@@ -27,12 +38,18 @@ pub fn required_by(spec: &ResourceSpec) -> BTreeSet<&'static str> {
         }
         ResourceSpec::Workload(w) => {
             need.insert("compute");
+            if w.compute_model == ComputeModel::ManagedContainer {
+                need.insert("containers");
+            }
             if w.gpu.is_some() {
                 need.insert("gpu");
             }
         }
         ResourceSpec::Store(s) => {
             need.insert("compute");
+            if s.placement == StorePlacement::Managed {
+                need.insert("containers");
+            }
             match s.kind {
                 StoreKind::Postgres => {
                     need.insert("postgres");

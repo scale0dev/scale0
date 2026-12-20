@@ -198,6 +198,11 @@ pub async fn ensure_service_role(
 /// `GetRole` on a name that does not exist answers `AccessDenied` (not `NoSuchEntity`) under a
 /// path-scoped policy, because IAM cannot resolve the path to authorize it. Listing is allowed by
 /// the access role and pages until the name is found.
+/// Whether the role exists.
+pub async fn role_exists(b: &Bound, op: &OpContext, name: &str) -> Result<bool, ProviderError> {
+    Ok(role_arn(b, op, name).await?.is_some())
+}
+
 async fn role_arn(b: &Bound, op: &OpContext, name: &str) -> Result<Option<String>, ProviderError> {
     let mut marker: Option<String> = None;
     loop {

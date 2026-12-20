@@ -203,6 +203,7 @@ impl AwsLiveHarness {
             channel_bucket: Some(self.live.bucket.clone()),
             channel_prefix: self.prefix.clone(),
             capabilities: None,
+            ..AwsOptions::default()
         }));
         Arc::new(ImageSwap { inner })
     }
