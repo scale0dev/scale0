@@ -291,7 +291,18 @@ impl Proxy {
         let service = {
             let table = self.inner.routes.load();
             host.as_deref().and_then(|h| {
-                table.lookup(h).cloned().or_else(|| {
+                if let Some(service) = table.lookup(h) {
+                    // A configured public name (a custom domain) needs a certificate too.
+                    if h.contains('.')
+                        && !h.ends_with(".localhost")
+                        && !h.ends_with(".amazonaws.com")
+                        && h.parse::<IpAddr>().is_err()
+                    {
+                        self.note_name(h);
+                    }
+                    return Some(service.clone());
+                }
+                {
                     let suffixes = self.inner.config.sole_service_suffixes;
                     let service = suffixes
                         .iter()
@@ -302,7 +313,7 @@ impl Proxy {
                         self.note_name(h);
                     }
                     service
-                })
+                }
             })
         };
         let Some(service) = service else {

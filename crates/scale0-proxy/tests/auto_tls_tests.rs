@@ -54,10 +54,16 @@ async fn dom004_only_names_that_reach_the_host_are_ordered() {
                 min_replicas: 0,
                 running_at: None,
             }],
-            routes: vec![Route {
-                host: "web.localhost".into(),
-                service: "web".into(),
-            }],
+            routes: vec![
+                Route {
+                    host: "web.localhost".into(),
+                    service: "web".into(),
+                },
+                Route {
+                    host: "shop.example.com".into(),
+                    service: "web".into(),
+                },
+            ],
         })
         .unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -70,8 +76,11 @@ async fn dom004_only_names_that_reach_the_host_are_ordered() {
     get(addr, "web.localhost").await;
     assert!(get(addr, "evil.example").await.contains("404"));
     assert!(proxy.named_hosts().is_empty());
+    // A custom domain the config routes is certified like an app name.
+    get(addr, "shop.example.com").await;
+    assert_eq!(proxy.named_hosts(), ["shop.example.com"]);
     get(addr, "Shop.scale0.app").await;
-    assert_eq!(proxy.named_hosts(), ["shop.scale0.app"]);
+    assert_eq!(proxy.named_hosts(), ["shop.example.com", "shop.scale0.app"]);
     // Forged names cannot grow the list without bound.
     for n in 0..40 {
         get(addr, &format!("x{n}.scale0.app")).await;
