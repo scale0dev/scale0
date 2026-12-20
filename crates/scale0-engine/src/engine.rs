@@ -3,7 +3,7 @@
 
 use crate::error::{EngineError, LeakReport, LeakedObject, StateError};
 use crate::events::{EngineEvent, EventSink, SecretSink};
-use crate::plan::{Action, Plan, PlanStep, plan as make_plan};
+use crate::plan::{Action, Plan, PlanStep, expand, plan as make_plan};
 use crate::policy::{Expect, check_exposure, check_observed};
 use crate::retry::{RetryDecision, RetryPolicy};
 use crate::state::{
@@ -598,6 +598,29 @@ impl Engine {
         let specs = plan
             .changes()
             .filter_map(|s| s.spec.clone().map(|sp| (s.key.clone(), sp)))
+            .collect();
+        let op_id = uuid::Uuid::now_v7().to_string();
+        let state = self.load_or_new(t).await?;
+        let run = self
+            .start_run(t, &op_id, &RunOptions::default(), state)
+            .await?;
+        Ok(run
+            .session()?
+            .estimate_cost(&CostRequest { specs }, &run.ctx("estimate"))
+            .await?)
+    }
+
+    /// Estimated cost of running everything the config asks for, whether or not it already exists.
+    ///
+    /// # Errors
+    /// Planning or provider failures.
+    pub async fn estimate_desired(
+        &self,
+        t: &Target,
+        stack: &ResolvedStack,
+    ) -> Result<CostEstimate, EngineError> {
+        let specs = expand(stack, self.provider.capabilities())?
+            .into_iter()
             .collect();
         let op_id = uuid::Uuid::now_v7().to_string();
         let state = self.load_or_new(t).await?;
