@@ -61,7 +61,14 @@ async fn run() -> Result<(), String> {
         },
     ));
     let waker: Arc<dyn Waker> = agent.clone();
-    let proxy = Proxy::new(waker, ProxyConfig::default());
+    // An instance's public DNS name reaches the only public service (AWS-027).
+    let proxy = Proxy::new(
+        waker,
+        ProxyConfig {
+            sole_service_suffixes: &[".compute.amazonaws.com", ".compute-1.amazonaws.com"],
+            ..ProxyConfig::default()
+        },
+    );
     let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], 80)))
         .await
         .map_err(|e| format!("binding port 80: {e}"))?;

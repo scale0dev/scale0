@@ -8,10 +8,11 @@ use crate::common::Scope;
 use crate::connect::Bound;
 use crate::provider::AwsOptions;
 use crate::tags::env_hash;
-use aws_sdk_ec2::types::Filter;
+use aws_sdk_ec2::types::{Filter, Instance};
 use scale0_provider_sdk::{
-    ApplyOutcome, ApplyRequest, Discovered, DiscoveryScope, ErrorKind, Observed, OpContext,
-    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Status, StorePlacement,
+    ApplyOutcome, ApplyRequest, Discovered, DiscoveryScope, ErrorKind, MarkerBase, Observed,
+    OpContext, ProviderError, ResourceKey, ResourceKind, ResourceRef, ResourceSpec, Status,
+    StorePlacement,
 };
 use std::time::Duration;
 
@@ -89,7 +90,8 @@ pub async fn apply(
             && a.outcome == Outcome::Applied
             && let Some(o) = a.observed
         {
-            return Ok(ApplyOutcome::new(wrap(o, &hid)));
+            let o = with_public_url(b, op, &req.key, &hid, wrap(o, &hid)).await?;
+            return Ok(ApplyOutcome::new(o));
         }
         // A stale answer (a failure, or another version) must not satisfy later reads.
         ch.remove(op, &answer_key(&opts.channel_prefix, &hid, &req.key))
@@ -187,7 +189,46 @@ async fn locate(
     Ok(None)
 }
 
+/// Ingress reports the address a browser can open: the host's public DNS name (AWS-027).
+async fn with_public_url(
+    b: &Bound,
+    op: &OpContext,
+    key: &ResourceKey,
+    hid: &str,
+    mut o: Observed,
+) -> Result<Observed, ProviderError> {
+    if key.kind() == ResourceKind::Ingress
+        && o.status == Status::Ready
+        && let Some(i) = host_instance(b, op, key, hid).await?
+        && let Some(dns) = i.public_dns_name().filter(|d| !d.is_empty())
+    {
+        o.outputs
+            .endpoints
+            .insert("public".into(), format!("http://{dns}"));
+    }
+    Ok(o)
+}
+
 pub async fn observe(
+    b: &Bound,
+    op: &OpContext,
+    opts: &AwsOptions,
+    r: &ResourceRef,
+) -> Result<Option<Observed>, ProviderError> {
+    let Some(o) = observe_channel(b, op, opts, r).await? else {
+        return Ok(None);
+    };
+    let hid = o
+        .provider_data
+        .value
+        .get("host_id")
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_string();
+    with_public_url(b, op, &r.key, &hid, o).await.map(Some)
+}
+
+async fn observe_channel(
     b: &Bound,
     op: &OpContext,
     opts: &AwsOptions,
@@ -233,12 +274,13 @@ pub async fn observe(
     })
 }
 
-async fn host_instance_exists(
-    b: &Bound,
-    op: &OpContext,
-    scope: &Scope,
-    hid: &str,
-) -> Result<bool, ProviderError> {
+/// Filters for the host named `hid`. Not narrowed by resource key: the caller's resource (an
+/// ingress, a workload) has its own, and the host never carries it.
+fn host_filters(marker: &MarkerBase, key: &ResourceKey, hid: &str) -> Vec<Filter> {
+    let scope = Scope {
+        key: None,
+        ..Scope::of(marker, key)
+    };
     let mut f = scope.ec2_filters(None);
     f.push(Filter::builder().name("tag:Name").values(hid).build());
     f.push(
@@ -251,6 +293,16 @@ async fn host_instance_exists(
             ))
             .build(),
     );
+    f
+}
+
+async fn host_instance(
+    b: &Bound,
+    op: &OpContext,
+    key: &ResourceKey,
+    hid: &str,
+) -> Result<Option<Instance>, ProviderError> {
+    let f = host_filters(&op.marker, key, hid);
     let r = b
         .gate
         .read(
@@ -263,7 +315,11 @@ async fn host_instance_exists(
                 .send(),
         )
         .await?;
-    Ok(r.reservations().iter().any(|r| !r.instances().is_empty()))
+    Ok(r.reservations()
+        .iter()
+        .flat_map(|r| r.instances())
+        .next()
+        .cloned())
 }
 
 pub async fn delete(
@@ -307,7 +363,7 @@ pub async fn delete(
         )
         .await?;
         ch.wait_answer(op, &r.key, &hash, POLL).await?;
-    } else if host_instance_exists(b, op, &Scope::of(&op.marker, &r.key), &hid).await? {
+    } else if host_instance(b, op, &r.key, &hid).await?.is_some() {
         return Err(ProviderError::new(
             ErrorKind::Transient,
             "the host is up but its agent does not answer; cannot remove the resource",
@@ -430,4 +486,31 @@ async fn seal_for_host(
     crate::sealed::seal(&key, &req.runtime_secrets)
         .map(Some)
         .map_err(|e| ProviderError::new(scale0_provider_sdk::ErrorKind::Internal, e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scale0_provider_sdk::{OrgId, StackId};
+
+    #[test]
+    fn aws027_the_host_is_found_from_another_resources_key() {
+        let marker = MarkerBase {
+            org_id: OrgId::new("org-1"),
+            stack_id: StackId::new("stk-1"),
+            env: "dev".into(),
+        };
+        let key = ResourceKey::new(ResourceKind::Ingress, "web");
+        let filters = host_filters(&marker, &key, "s0-abc-host-primary");
+        assert!(
+            filters
+                .iter()
+                .all(|f| !f.values().contains(&key.to_string())),
+            "the ingress key must not narrow the instance lookup"
+        );
+        assert!(
+            filters.iter().any(|f| f.name() == Some("tag:Name")
+                && f.values() == ["s0-abc-host-primary".to_string()])
+        );
+    }
 }

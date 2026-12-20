@@ -31,6 +31,9 @@ pub struct ProxyConfig {
     pub wake_timeout: Duration,
     /// Largest request body held in memory while a service wakes.
     pub max_buffered_body: usize,
+    /// Host-name suffixes under which an unknown host is served by the only routed service.
+    /// For machines that have a public name but no configured domain. Empty by default.
+    pub sole_service_suffixes: &'static [&'static str],
 }
 
 impl Default for ProxyConfig {
@@ -38,6 +41,7 @@ impl Default for ProxyConfig {
         Self {
             wake_timeout: Duration::from_secs(15),
             max_buffered_body: 10 * 1024 * 1024,
+            sole_service_suffixes: &[],
         }
     }
 }
@@ -257,7 +261,16 @@ impl Proxy {
         }
         let service = {
             let table = self.inner.routes.load();
-            host.as_deref().and_then(|h| table.lookup(h).cloned())
+            host.as_deref().and_then(|h| {
+                table.lookup(h).cloned().or_else(|| {
+                    let suffixes = self.inner.config.sole_service_suffixes;
+                    suffixes
+                        .iter()
+                        .any(|s| h.ends_with(s))
+                        .then(|| table.sole_routed().cloned())
+                        .flatten()
+                })
+            })
         };
         let Some(service) = service else {
             return text(StatusCode::NOT_FOUND, "unknown host");

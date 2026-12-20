@@ -289,3 +289,33 @@ async fn rt003_a_dead_upstream_is_detected_and_the_service_is_woken_again() {
     );
     assert_eq!(h.waker.wakes.load(Ordering::SeqCst), 2);
 }
+
+#[tokio::test]
+async fn an_unknown_host_reaches_the_sole_service_only_under_a_configured_suffix() {
+    let name = "ec2-192-0-2-1.compute-1.amazonaws.com";
+
+    let h = Harness::new(ProxyConfig::default()).await;
+    let (status, ..) = h.request("GET", name, "/echo", &[], vec![]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "off by default");
+
+    let h = Harness::new(ProxyConfig {
+        sole_service_suffixes: &[".compute-1.amazonaws.com"],
+        ..ProxyConfig::default()
+    })
+    .await;
+    for host in [
+        "192.0.2.1",
+        "probe.invalid",
+        "compute-1.amazonaws.com.evil.example",
+    ] {
+        let (status, ..) = h.request("GET", host, "/echo", &[], vec![]).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{host}");
+    }
+    assert_eq!(
+        h.waker.wakes.load(Ordering::SeqCst),
+        0,
+        "scans wake nothing"
+    );
+    let (status, ..) = h.request("GET", name, "/echo", &[], vec![]).await;
+    assert_eq!(status, StatusCode::OK);
+}

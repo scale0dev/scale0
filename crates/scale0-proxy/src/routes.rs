@@ -62,6 +62,14 @@ impl Table {
         self.hosts.get(host)
     }
 
+    /// The one service that has a route, when exactly one has.
+    #[must_use]
+    pub fn sole_routed(&self) -> Option<&Arc<Service>> {
+        let mut routed = self.hosts.values();
+        let first = routed.next()?;
+        routed.all(|s| Arc::ptr_eq(s, first)).then_some(first)
+    }
+
     /// Every service, by name.
     pub fn services(&self) -> impl Iterator<Item = &Arc<Service>> {
         self.services.values()
