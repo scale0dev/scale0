@@ -2,6 +2,7 @@
 //! `scale0-proxy`: sleep/wake reverse proxy (ENG-04).
 
 pub mod admin;
+pub mod auto;
 pub mod body;
 pub mod proto;
 pub mod routes;

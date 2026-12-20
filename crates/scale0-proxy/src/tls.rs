@@ -15,6 +15,12 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+/// Choose the TLS implementation for the whole process. A binary that links several would
+/// otherwise panic on the first client connection; a choice already made is kept.
+pub fn install_crypto_provider() {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 /// Tokens the proxy answers on `/.well-known/acme-challenge/<token>`.
 #[derive(Clone, Default)]
 pub struct ChallengeStore {

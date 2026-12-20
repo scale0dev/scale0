@@ -9,6 +9,8 @@ use scale0_provider_aws::channel::HostConfig;
 use scale0_provider_aws::hostagent::HostAgent;
 use scale0_provider_docker::BollardBackend;
 use scale0_provider_docker::backend::ContainerBackend;
+use scale0_proxy::auto::{AutoTls, SelfProbe};
+use scale0_proxy::tls::{AcmeConfig, DirCertStore, SniResolver, install_crypto_provider};
 use scale0_proxy::{Proxy, ProxyConfig, Waker};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -41,6 +43,7 @@ async fn run() -> Result<(), String> {
     let raw = tokio::fs::read(&path)
         .await
         .map_err(|e| format!("{path}: {e}"))?;
+    install_crypto_provider();
     let cfg: HostConfig = serde_json::from_slice(&raw).map_err(|e| format!("{path}: {e}"))?;
     let aws = scale0_provider_aws::connect::ambient_for_agent(&cfg.region).await;
     let s3 = aws_sdk_s3::Client::new(&aws);
@@ -84,6 +87,7 @@ async fn run() -> Result<(), String> {
     let p = proxy.clone();
     let c = cancel.clone();
     tokio::spawn(async move { p.serve(listener, false, c).await });
+    serve_https(&proxy, cancel.clone()).await?;
     proxy.spawn_reaper(Duration::from_secs(1), cancel.clone());
     let (a, p, c) = (agent.clone(), proxy.clone(), cancel.clone());
     tokio::spawn(async move { run_sync(&a, &p, Duration::from_secs(1), c).await });
@@ -108,5 +112,30 @@ async fn run() -> Result<(), String> {
     }
     cancel.cancel();
     let _ = task.await;
+    Ok(())
+}
+
+/// HTTPS on 443 with certificates obtained for the app names that reach this host (DOM-004).
+/// The host's own cloud name gets none: no public CA issues for it.
+async fn serve_https(proxy: &Proxy, cancel: CancellationToken) -> Result<(), String> {
+    let listener = TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], 443)))
+        .await
+        .map_err(|e| format!("binding port 443: {e}"))?;
+    let resolver = Arc::new(SniResolver::new());
+    let directory = std::env::var("SCALE0_ACME_DIRECTORY")
+        .unwrap_or_else(|_| "https://acme-v02.api.letsencrypt.org/directory".into());
+    let auto = AutoTls {
+        acme: AcmeConfig::new(directory),
+        store: Arc::new(DirCertStore::new("/var/lib/scale0/certs")),
+        resolver: resolver.clone(),
+        reachable: Arc::new(SelfProbe),
+    };
+    let (p, c) = (proxy.clone(), cancel.clone());
+    tokio::spawn(async move {
+        if let Err(e) = p.serve_tls(listener, resolver, c).await {
+            eprintln!("scale0-host-agent: https: {e}");
+        }
+    });
+    tokio::spawn(auto.run(proxy.clone(), cancel));
     Ok(())
 }

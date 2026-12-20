@@ -16,9 +16,10 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::service::TowerToHyperService;
+use std::collections::BTreeSet;
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -59,7 +60,12 @@ struct Inner {
     config: ProxyConfig,
     client: Client<HttpConnector, ProxyBody>,
     challenges: ChallengeStore,
+    /// Hosts served through a suffix rule, for certificate issuance.
+    named: Mutex<BTreeSet<String>>,
 }
+
+/// A bound on what forged `Host` headers can make the proxy remember.
+const MAX_NAMED_HOSTS: usize = 16;
 
 /// The proxy: shared state behind every connection.
 #[derive(Clone)]
@@ -79,6 +85,7 @@ impl Proxy {
                 config,
                 client,
                 challenges: ChallengeStore::default(),
+                named: Mutex::default(),
             }),
         }
     }
@@ -101,6 +108,28 @@ impl Proxy {
     #[must_use]
     pub fn challenges(&self) -> &ChallengeStore {
         &self.inner.challenges
+    }
+
+    /// The names under a suffix rule that clients have used, oldest names kept first.
+    #[must_use]
+    pub fn named_hosts(&self) -> Vec<String> {
+        let named = self.inner.named.lock();
+        named
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+
+    fn note_name(&self, host: &str) {
+        let named = self.inner.named.lock();
+        let mut named = named.unwrap_or_else(PoisonError::into_inner);
+        let plain = host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+        if plain && named.len() < MAX_NAMED_HOSTS && !named.contains(host) {
+            named.insert(host.to_ascii_lowercase());
+        }
     }
 
     /// State of every service.
@@ -264,11 +293,15 @@ impl Proxy {
             host.as_deref().and_then(|h| {
                 table.lookup(h).cloned().or_else(|| {
                     let suffixes = self.inner.config.sole_service_suffixes;
-                    suffixes
+                    let service = suffixes
                         .iter()
                         .any(|s| h.ends_with(s))
                         .then(|| table.sole_routed().cloned())
-                        .flatten()
+                        .flatten();
+                    if service.is_some() {
+                        self.note_name(h);
+                    }
+                    service
                 })
             })
         };
