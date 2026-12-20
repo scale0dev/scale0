@@ -10,6 +10,7 @@ pub mod gate;
 pub mod iam;
 pub mod network;
 pub mod provider;
+pub mod quota;
 pub mod registry;
 pub mod s3_state;
 pub mod tags;
