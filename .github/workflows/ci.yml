@@ -25,7 +25,14 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # GitHub's Windows runners cannot run Linux containers, so the live Docker suites run on Linux
+      # only; Windows lints everything and runs the unit tests.
+      - if: runner.os == 'Linux'
+        run: ./scripts/fetch-pebble.sh
+      - if: runner.os == 'Linux'
+        run: cargo test --workspace
+      - if: runner.os == 'Windows'
+        run: cargo test --workspace --lib --bins
       - run: cargo test --workspace --doc
 
   deny:
