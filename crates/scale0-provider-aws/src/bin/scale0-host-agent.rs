@@ -39,7 +39,7 @@ fn main() {
 async fn run() -> Result<(), String> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: scale0-host-agent <host.json>")?;
+        .ok_or("usage: scale0-host-agent <host.json> [acme-directory-url]")?;
     let raw = tokio::fs::read(&path)
         .await
         .map_err(|e| format!("{path}: {e}"))?;
@@ -122,8 +122,10 @@ async fn serve_https(proxy: &Proxy, cancel: CancellationToken) -> Result<(), Str
         .await
         .map_err(|e| format!("binding port 443: {e}"))?;
     let resolver = Arc::new(SniResolver::new());
-    let directory = std::env::var("SCALE0_ACME_DIRECTORY")
-        .unwrap_or_else(|_| "https://acme-v02.api.letsencrypt.org/directory".into());
+    // A second argument points at another CA (Let's Encrypt staging, a test CA).
+    let directory = std::env::args()
+        .nth(2)
+        .unwrap_or_else(|| "https://acme-v02.api.letsencrypt.org/directory".into());
     let auto = AutoTls {
         acme: AcmeConfig::new(directory),
         store: Arc::new(DirCertStore::new("/var/lib/scale0/certs")),
