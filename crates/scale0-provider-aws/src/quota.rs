@@ -1,18 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! Read-only account limits, for callers that decide whether work can be admitted.
 
-use aws_config::{BehaviorVersion, Region};
-
 /// Quota code of "Running On-Demand G and VT instances", counted in vCPUs.
 const G_AND_VT_VCPUS: &str = "L-DB2E81BA";
 
 /// vCPUs of GPU instances the account may run in `region`, using the ambient credentials.
 /// `None` when the quota cannot be read.
 pub async fn gpu_vcpus(region: &str) -> Option<u32> {
-    let cfg = aws_config::defaults(BehaviorVersion::latest())
-        .region(Region::new(region.to_string()))
-        .load()
-        .await;
+    let cfg = crate::connect::ambient(region).await;
     let out = aws_sdk_servicequotas::Client::new(&cfg)
         .get_service_quota()
         .service_code("ec2")

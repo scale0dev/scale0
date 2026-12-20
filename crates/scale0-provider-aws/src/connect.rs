@@ -62,7 +62,7 @@ fn timeouts() -> TimeoutConfig {
         .build()
 }
 
-async fn ambient(region: &str) -> SdkConfig {
+pub(crate) async fn ambient(region: &str) -> SdkConfig {
     aws_config::defaults(BehaviorVersion::latest())
         .region(Region::new(region.to_string()))
         // The engine owns retries (classified, with backoff); the SDK must not hide them.
