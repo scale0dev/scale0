@@ -80,10 +80,10 @@ pub enum Command {
     /// Sign in to a scale0 control plane (device authorization flow).
     Login {
         /// Web app URL (BetterAuth).
-        #[arg(long, env = "SCALE0_WEB_URL", default_value = "https://app.scale0.sh")]
+        #[arg(long, env = "SCALE0_WEB_URL", default_value = "https://app.scale0.dev")]
         web: String,
         /// Control plane API URL.
-        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.sh")]
+        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.dev")]
         api: String,
     },
     /// Forget the stored credentials.
@@ -91,7 +91,7 @@ pub enum Command {
     /// Serve the Model Context Protocol on stdio for AI agents (needs `SCALE0_API_KEY`).
     Mcp {
         /// Control plane API URL.
-        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.sh")]
+        #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.dev")]
         api: String,
     },
     /// Operate hosted stacks through the control plane.

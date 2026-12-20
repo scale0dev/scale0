@@ -22,7 +22,7 @@ organisation using scale0: employees, contractors and consultants.
 **I'm an agency deploying for clients.** Your client's size decides, not yours.
 
 **Can I resell it or build a hosting service on it?** Not under the free grant. Contact
-`licensing@scale0.sh` for a commercial licence.
+`licensing@scale0.dev` for a commercial licence.
 
 **What happens to old versions?** Each version converts to Apache-2.0 four years after its
 publication (the Change Date applies per version).
