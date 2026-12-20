@@ -29,6 +29,11 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
+hyper = { version = "1.13.1", features = ["server", "http1"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
+http-body-util = "0.1.5"
+bytes = "1.12.2"
+getrandom.workspace = true
 
 [dev-dependencies]
 scale0-spec.workspace = true

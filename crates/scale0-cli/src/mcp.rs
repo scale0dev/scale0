@@ -229,8 +229,15 @@ pub async fn handle<C: ControlPlane>(api: &C, line: &str) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-/// `scale0 mcp`: serve until stdin closes.
-pub async fn serve(api_url: &str) -> Result<(), CliError> {
+/// `scale0 mcp`: serve on stdio until it closes, or over HTTP on a loopback address (`http`).
+pub async fn serve(api_url: &str, http: Option<std::net::SocketAddr>) -> Result<(), CliError> {
+    if http.is_some_and(|a| !a.ip().is_loopback()) {
+        return Err(CliError::new(
+            "loopback_only",
+            EXIT_USAGE,
+            "--http takes a loopback address such as 127.0.0.1:7373",
+        ));
+    }
     let key = std::env::var("SCALE0_API_KEY")
         .ok()
         .filter(|k| k.starts_with("s0_"))
@@ -250,6 +257,9 @@ pub async fn serve(api_url: &str) -> Result<(), CliError> {
         api: api_url.trim_end_matches('/').to_string(),
         key,
     };
+    if let Some(address) = http {
+        return serve_http(&api, address).await;
+    }
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut stdout = tokio::io::stdout();
     while let Some(line) = lines
@@ -274,6 +284,33 @@ pub async fn serve(api_url: &str) -> Result<(), CliError> {
         }
     }
     Ok(())
+}
+
+async fn serve_http(api: &Http, address: std::net::SocketAddr) -> Result<(), CliError> {
+    let token = match std::env::var("SCALE0_MCP_TOKEN") {
+        Ok(t) if t.len() >= 16 => t,
+        Ok(_) => {
+            return Err(CliError::new(
+                "weak_token",
+                EXIT_USAGE,
+                "SCALE0_MCP_TOKEN needs at least 16 characters",
+            ));
+        }
+        Err(_) => {
+            let mut random = [0u8; 24];
+            getrandom::fill(&mut random).map_err(|e| CliError::internal(e.to_string()))?;
+            let token: String = random.iter().map(|b| format!("{b:02x}")).collect();
+            eprintln!("MCP bearer token for this run: {token}");
+            token
+        }
+    };
+    let listener = tokio::net::TcpListener::bind(address)
+        .await
+        .map_err(|e| CliError::io("listen", &e))?;
+    eprintln!("serving MCP at http://{address}/mcp");
+    crate::mcp_http::serve(listener, api, &token)
+        .await
+        .map_err(|e| CliError::io("serve", &e))
 }
 
 #[cfg(test)]

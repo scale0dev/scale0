@@ -4,6 +4,7 @@
 mod cli;
 mod commands;
 mod mcp;
+mod mcp_http;
 mod output;
 mod project;
 mod remote;
@@ -51,8 +52,8 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
         Command::Dev => commands::dev(g).await,
         Command::Login { ref web, ref api } => remote::login(web, api, g.quiet).await,
         Command::Logout => remote::logout().await,
-        Command::Mcp { ref api } => {
-            mcp::serve(api).await?;
+        Command::Mcp { ref api, http } => {
+            mcp::serve(api, http).await?;
             Ok(Success::new(serde_json::Value::Null, ""))
         }
         Command::Remote { action } => match action {

@@ -88,11 +88,14 @@ pub enum Command {
     },
     /// Forget the stored credentials.
     Logout,
-    /// Serve the Model Context Protocol on stdio for AI agents (needs `SCALE0_API_KEY`).
+    /// Serve the Model Context Protocol for AI agents (needs `SCALE0_API_KEY`).
     Mcp {
         /// Control plane API URL.
         #[arg(long, env = "SCALE0_API_URL", default_value = "https://api.scale0.dev")]
         api: String,
+        /// Serve over HTTP on this loopback address instead of stdio, e.g. 127.0.0.1:7373.
+        #[arg(long)]
+        http: Option<std::net::SocketAddr>,
     },
     /// Operate hosted stacks through the control plane.
     Remote {

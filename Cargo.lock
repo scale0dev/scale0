@@ -2701,8 +2701,13 @@ dependencies = [
 name = "scale0-cli"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "clap",
  "futures-util",
+ "getrandom 0.4.4",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "reqwest",
  "scale0-agent",
  "scale0-detach",
