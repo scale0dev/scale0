@@ -37,6 +37,7 @@ async fn network_and_registry_converge_and_leave_nothing() {
             ResourceSpec::Registry(RegistrySpec {
                 name: "images".into(),
                 keep_last: 5,
+                builder: false,
             }),
         ),
     ];

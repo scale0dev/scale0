@@ -67,7 +67,7 @@ pub async fn ensure(
     let g = &b.gate;
     let tags = marker_tags(marker, name);
 
-    if !role_exists(b, op, name).await? {
+    if role_arn(b, op, name).await?.is_none() {
         let mut c = iam
             .create_role()
             .role_name(name)
@@ -141,12 +141,64 @@ pub async fn ensure(
     Ok(())
 }
 
+/// Creates (or converges) a role a managed service assumes, under `/scale0/`; returns its ARN.
+pub async fn ensure_service_role(
+    b: &Bound,
+    op: &OpContext,
+    marker: &OwnershipMarker,
+    name: &str,
+    service: &str,
+    policy: &str,
+    boundary: Option<&str>,
+) -> Result<String, ProviderError> {
+    let iam = &b.clients.iam;
+    let g = &b.gate;
+    let arn = match role_arn(b, op, name).await? {
+        Some(arn) => arn,
+        None => {
+            let trust = serde_json::json!({
+                "Version": "2012-10-17",
+                "Statement": [{"Effect": "Allow", "Principal": {"Service": service},
+                               "Action": "sts:AssumeRole"}]
+            })
+            .to_string();
+            let mut c = iam
+                .create_role()
+                .role_name(name)
+                .path(IAM_PATH)
+                .assume_role_policy_document(trust)
+                .description("scale0 service role")
+                .set_tags(Some(iam_tags(&marker_tags(marker, name))?));
+            if let Some(bd) = boundary {
+                c = c.permissions_boundary(bd);
+            }
+            match g.write(op, "iam:CreateRole", c.send()).await {
+                Ok(o) => o.role().map(|r| r.arn().to_string()),
+                Err(e) if matches!(e.kind, ErrorKind::Conflict) => role_arn(b, op, name).await?,
+                Err(e) => return Err(e),
+            }
+            .ok_or_else(|| ProviderError::internal("role has no ARN"))?
+        }
+    };
+    g.write(
+        op,
+        "iam:PutRolePolicy",
+        iam.put_role_policy()
+            .role_name(name)
+            .policy_name("scale0-service")
+            .policy_document(policy)
+            .send(),
+    )
+    .await?;
+    Ok(arn)
+}
+
 /// Whether the role exists, looked up through `ListRoles` under our path.
 ///
 /// `GetRole` on a name that does not exist answers `AccessDenied` (not `NoSuchEntity`) under a
 /// path-scoped policy, because IAM cannot resolve the path to authorize it. Listing is allowed by
 /// the access role and pages until the name is found.
-async fn role_exists(b: &Bound, op: &OpContext, name: &str) -> Result<bool, ProviderError> {
+async fn role_arn(b: &Bound, op: &OpContext, name: &str) -> Result<Option<String>, ProviderError> {
     let mut marker: Option<String> = None;
     loop {
         let page = b
@@ -162,18 +214,18 @@ async fn role_exists(b: &Bound, op: &OpContext, name: &str) -> Result<bool, Prov
                     .send(),
             )
             .await?;
-        if page.roles().iter().any(|r| r.role_name() == name) {
-            return Ok(true);
+        if let Some(r) = page.roles().iter().find(|r| r.role_name() == name) {
+            return Ok(Some(r.arn().to_string()));
         }
         match page.marker() {
             Some(m) if page.is_truncated() => marker = Some(m.to_string()),
-            _ => return Ok(false),
+            _ => return Ok(None),
         }
     }
 }
 
 /// The role names attached to the instance profile, or `None` when it does not exist (same
-/// `ListInstanceProfiles` reasoning as [`role_exists`]).
+/// `ListInstanceProfiles` reasoning as [`role_arn`]).
 async fn profile_roles(
     b: &Bound,
     op: &OpContext,
@@ -248,7 +300,7 @@ pub async fn delete(b: &Bound, op: &OpContext, name: &str) -> Result<(), Provide
             res?;
         }
     }
-    if !role_exists(b, op, name).await? {
+    if role_arn(b, op, name).await?.is_none() {
         return Ok(());
     }
     let policies = g

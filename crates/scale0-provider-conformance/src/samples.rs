@@ -126,6 +126,7 @@ pub fn standard_stack() -> Vec<(ResourceKey, ResourceSpec)> {
             ResourceSpec::Registry(RegistrySpec {
                 name: "reg".into(),
                 keep_last: 10,
+                builder: false,
             }),
         ),
         (host_key(), ResourceSpec::Host(host())),

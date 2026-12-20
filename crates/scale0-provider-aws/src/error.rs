@@ -80,10 +80,12 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "InvalidSubnet.Range"
         | "InvalidBucketName"
         | "InvalidArgument"
+        | "InvalidInputException"
         | "MalformedPolicyDocument" => {
             // IAM is eventually consistent: a just-created instance profile is rejected as an
             // invalid parameter for a few seconds.
-            if message.contains("iamInstanceProfile")
+            if message.contains("sts:AssumeRole")
+                || message.contains("iamInstanceProfile")
                 || message.contains("Invalid IAM Instance Profile")
             {
                 ErrorKind::Transient
@@ -98,6 +100,7 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "BucketAlreadyExists"
         | "BucketAlreadyOwnedByYou"
         | "RepositoryAlreadyExistsException"
+        | "ResourceAlreadyExistsException"
         | "ConditionalRequestConflict"
         | "InvalidKeyPair.Duplicate"
         | "InvalidGroup.Duplicate"
@@ -111,6 +114,7 @@ pub fn classify_code(code: &str, message: &str) -> ErrorKind {
         | "NoSuchKey"
         | "NotFound"
         | "NoSuchLifecycleConfiguration"
+        | "ImageNotFoundException"
         | "RepositoryNotFoundException"
         | "ResourceNotFoundException"
         | "ParameterNotFound"

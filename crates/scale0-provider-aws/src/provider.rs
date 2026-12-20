@@ -381,7 +381,17 @@ impl Session for AwsSession {
         let scope = Scope::of(&op.marker, &req.key);
         let r = match &req.spec {
             ResourceSpec::Network(n) => Box::pin(network::apply(b, op, &scope, req, n)).await,
-            ResourceSpec::Registry(r) => Box::pin(registry::apply(b, op, req, r)).await,
+            ResourceSpec::Registry(r) => {
+                Box::pin(registry::apply(
+                    b,
+                    op,
+                    req,
+                    r,
+                    self.opts.permissions_boundary.as_deref(),
+                    self.opts.channel_bucket.as_deref(),
+                ))
+                .await
+            }
             ResourceSpec::Host(h) => Box::pin(host::apply(b, op, &self.opts, &scope, req, h)).await,
             ResourceSpec::Workload(_)
             | ResourceSpec::Store(_)

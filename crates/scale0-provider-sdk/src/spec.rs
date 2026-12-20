@@ -259,4 +259,7 @@ pub struct IngressSpec {
 pub struct RegistrySpec {
     pub name: String,
     pub keep_last: u32,
+    /// The provider also builds sources into this registry (no scale0 host does it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builder: bool,
 }

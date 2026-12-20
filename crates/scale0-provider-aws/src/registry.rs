@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Registry` → one ECR repository with a keep-last lifecycle policy (ENG-03 AWS §5.5).
 
+use crate::builds::{self, Repo};
 use crate::common::{PROVIDER_DATA_VERSION, Scope, TAG_SPEC_HASH};
 use crate::connect::Bound;
 use crate::tags::{marker_from_tags, marker_tags, object_name};
@@ -126,6 +127,8 @@ pub async fn apply(
     op: &OpContext,
     req: &ApplyRequest,
     spec: &RegistrySpec,
+    boundary: Option<&str>,
+    archive_bucket: Option<&str>,
 ) -> Result<ApplyOutcome, ProviderError> {
     let ecr = &b.clients.ecr;
     let name = repo_name(op, req.key.name());
@@ -196,6 +199,22 @@ pub async fn apply(
         )
         .await?;
     let arn = repo.repository_arn().unwrap_or_default().to_string();
+    if spec.builder {
+        builds::ensure_builder(
+            b,
+            op,
+            &req.marker,
+            req.key.name(),
+            &Repo {
+                name: name.clone(),
+                uri: repo.repository_uri().unwrap_or_default().to_string(),
+                arn: arn.clone(),
+            },
+            boundary,
+            archive_bucket,
+        )
+        .await?;
+    }
     b.gate
         .write(
             op,
@@ -216,8 +235,10 @@ pub async fn apply(
     Ok(ApplyOutcome::new(to_observed(&req.key, &repo, &tags)))
 }
 
-pub async fn delete(b: &Bound, op: &OpContext, name: &str) -> Result<(), ProviderError> {
-    let name = repo_name(op, name);
+pub async fn delete(b: &Bound, op: &OpContext, key: &str) -> Result<(), ProviderError> {
+    let name = repo_name(op, key);
+    // The builder first: a crashed delete then still finds the repository.
+    builds::delete_builder(b, op, key, &name).await?;
     let Some(repo) = describe(b, op, &name).await? else {
         return Ok(());
     };

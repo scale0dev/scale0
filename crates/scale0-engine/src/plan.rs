@@ -242,6 +242,7 @@ pub fn expand(
             ResourceSpec::Registry(RegistrySpec {
                 name: stack.name.clone(),
                 keep_last: 10,
+                builder: prod,
             }),
         );
     }
