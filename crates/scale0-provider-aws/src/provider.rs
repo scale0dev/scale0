@@ -288,30 +288,33 @@ impl Session for AwsSession {
                 .await
                 .map(|_| ()),
         );
-        probe(
-            "ecr:read",
-            b.gate
-                .read(
-                    op,
-                    "ecr:DescribeRepositories",
-                    // Scoped to the `s0-*` repositories the access role is allowed to see; a missing
-                    // repository still proves the permission.
-                    b.clients
-                        .ecr
-                        .describe_repositories()
-                        .repository_names("s0-preflight-probe")
-                        .send(),
-                )
-                .await
-                .map(|_| ())
-                .or_else(|e| {
-                    if matches!(e.kind, scale0_provider_sdk::ErrorKind::NotFound) {
-                        Ok(())
-                    } else {
-                        Err(e)
-                    }
-                }),
-        );
+        // Only probe what was granted: a connection without `registry` has no ECR permissions.
+        if crate::capability::granted(self.opts.capabilities.as_ref(), "registry") {
+            probe(
+                "ecr:read",
+                b.gate
+                    .read(
+                        op,
+                        "ecr:DescribeRepositories",
+                        // Scoped to the `s0-*` repositories the access role is allowed to see; a missing
+                        // repository still proves the permission.
+                        b.clients
+                            .ecr
+                            .describe_repositories()
+                            .repository_names("s0-preflight-probe")
+                            .send(),
+                    )
+                    .await
+                    .map(|_| ())
+                    .or_else(|e| {
+                        if matches!(e.kind, scale0_provider_sdk::ErrorKind::NotFound) {
+                            Ok(())
+                        } else {
+                            Err(e)
+                        }
+                    }),
+            );
+        }
         Ok(PreflightReport {
             account: AccountInfo {
                 provider: ProviderId::new(AWS_PROVIDER_ID),

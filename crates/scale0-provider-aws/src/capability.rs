@@ -76,6 +76,12 @@ pub fn missing<'a>(
         .collect()
 }
 
+/// Whether `cap` is granted (`None`: unrestricted).
+#[must_use]
+pub fn granted(set: Option<&BTreeSet<String>>, cap: &str) -> bool {
+    set.is_none_or(|s| s.contains(cap))
+}
+
 /// The message shown for a missing capability.
 #[must_use]
 pub fn remediation(cap: &str) -> String {
@@ -96,6 +102,14 @@ mod tests {
         assert!(missing(None, std::iter::empty()).is_empty());
         let g: BTreeSet<String> = ALL.iter().map(|s| (*s).to_string()).collect();
         assert!(missing(Some(&g), std::iter::empty()).is_empty());
+    }
+
+    #[test]
+    fn granted_is_true_only_for_listed_or_unrestricted() {
+        let core: BTreeSet<String> = ["core".to_string()].into();
+        assert!(granted(None, "registry"));
+        assert!(granted(Some(&core), "core"));
+        assert!(!granted(Some(&core), "registry"));
     }
 
     #[test]
