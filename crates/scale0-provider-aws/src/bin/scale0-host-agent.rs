@@ -65,7 +65,12 @@ async fn run() -> Result<(), String> {
     let proxy = Proxy::new(
         waker,
         ProxyConfig {
-            sole_service_suffixes: &[".compute.amazonaws.com", ".compute-1.amazonaws.com"],
+            sole_service_suffixes: &[
+                ".compute.amazonaws.com",
+                ".compute-1.amazonaws.com",
+                // Names scale0 gives apps (ENG-06 section 15).
+                ".scale0.app",
+            ],
             ..ProxyConfig::default()
         },
     );
