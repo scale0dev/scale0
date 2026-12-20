@@ -13,9 +13,9 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use scale0_provider_sdk::{
-    ApplyRequest, Capabilities, Connection, CostEstimate, CostRequest, DiscoveryScope, ErrorKind,
-    MarkerBase, Observed, OpContext, OwnershipMode, PreflightRequest, Provider, ProviderError,
-    ResourceKey, ResourceRef, ResourceSpec, Session, TraceFields,
+    ApplyRequest, Capabilities, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope,
+    ErrorKind, MarkerBase, Observed, OpContext, OwnershipMode, PreflightRequest, Provider,
+    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Session, TraceFields,
 };
 use scale0_spec::{ResolvedStack, StackMode};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -420,10 +420,7 @@ impl Engine {
         });
         let run = self.start_run(t, &op_id, opts, state).await?;
         let scope = run.scope();
-        let found = run
-            .session()?
-            .discover(&scope, &run.ctx("discover"))
-            .await?;
+        let found = run.discover_retry(&scope, "discover").await?;
         let mut orphans = Vec::new();
         run.mutate(|st| {
             for d in &found {
@@ -466,10 +463,7 @@ impl Engine {
         let results = run.schedule(tasks).await?;
 
         // Leak check: nothing of ours may remain.
-        let after = run
-            .session()?
-            .discover(&scope, &run.ctx("leak-check"))
-            .await?;
+        let after = run.discover_retry(&scope, "leak-check").await?;
         let leaked: Vec<LeakedObject> = after
             .into_iter()
             .filter(|d| d.marker.shared_by.is_empty() || d.marker.shared_by.contains(&t.stack_id))
@@ -569,10 +563,7 @@ impl Engine {
                 }
             }
         }
-        let found = run
-            .session()?
-            .discover(&run.scope(), &run.ctx("drift-discover"))
-            .await?;
+        let found = run.discover_retry(&run.scope(), "drift-discover").await?;
         for d in found {
             if !known.contains(&d.resource.key) {
                 out.push(Drift {
@@ -687,8 +678,23 @@ impl Engine {
         opts: &RunOptions,
         state: StackState,
     ) -> Result<Run<'a>, EngineError> {
-        let ctx = make_ctx(self, t, op_id, &opts.cancel, "connect");
-        let session = self.provider.connect(&t.connection, &ctx).await?;
+        // Retried like any other read: a momentary failure must not abort a teardown.
+        let mut attempt = 0;
+        let session = loop {
+            attempt += 1;
+            let ctx = make_ctx(self, t, op_id, &opts.cancel, "connect");
+            match self.provider.connect(&t.connection, &ctx).await {
+                Ok(session) => break session,
+                Err(e) if is_cancel(&e) => return Err(EngineError::Cancelled),
+                Err(e) => match self.config.retry.decide(&e, attempt, false) {
+                    RetryDecision::Retry(d) => tokio::select! {
+                        () = opts.cancel.cancelled() => return Err(EngineError::Cancelled),
+                        () = tokio::time::sleep(d) => {}
+                    },
+                    _ => return Err(EngineError::Provider(e)),
+                },
+            }
+        };
         Ok(Run {
             eng: self,
             t,
@@ -853,6 +859,30 @@ impl Run<'_> {
         loop {
             attempt += 1;
             match self.session()?.observe(r, &self.ctx(what)).await {
+                Ok(v) => return Ok(v),
+                Err(e) => {
+                    if is_cancel(&e) {
+                        return Err(EngineError::Cancelled);
+                    }
+                    match self.eng.config.retry.decide(&e, attempt, false) {
+                        RetryDecision::Retry(d) => self.pause(d).await,
+                        _ => return Err(EngineError::Provider(e)),
+                    }
+                }
+            }
+        }
+    }
+
+    /// `discover` with the retry policy: one unanswered read must not abort a teardown.
+    async fn discover_retry(
+        &self,
+        scope: &DiscoveryScope,
+        what: &str,
+    ) -> Result<Vec<Discovered>, EngineError> {
+        let mut attempt = 0;
+        loop {
+            attempt += 1;
+            match self.session()?.discover(scope, &self.ctx(what)).await {
                 Ok(v) => return Ok(v),
                 Err(e) => {
                     if is_cancel(&e) {

@@ -9,7 +9,9 @@ use scale0_engine::{
     DriftKind, EngineError, EngineEvent, Lifecycle, NodeStatus, RunOptions, StateBackend,
     StateError,
 };
-use scale0_provider_conformance::{Defect, FakeCloud, FakeConfig, full_capabilities};
+use scale0_provider_conformance::{
+    Defect, FakeCloud, FakeConfig, FaultMode, FaultPlan, full_capabilities,
+};
 use scale0_provider_sdk::{ErrorKind, Provider, ResourceKey, StackId};
 use std::time::Duration;
 
@@ -537,4 +539,42 @@ async fn state_of_another_provider_is_refused() {
         .await
         .unwrap_err();
     assert!(matches!(err, EngineError::ProviderMismatch { .. }));
+}
+
+/// ENG-S-008: a momentary failure of any provider call during a destroy, discovery included, is
+/// retried; giving up would leave resources running. The injector also counts state saves, and
+/// a state that cannot be saved does stop the run (by design, it stays resumable).
+#[tokio::test]
+async fn a_transient_provider_error_does_not_abort_a_destroy() {
+    let mut finished = 0;
+    for at_call in 1..=40 {
+        let fx = Fixture::new();
+        let up = fx
+            .engine()
+            .up(&target(), &stack(BASE), &opts())
+            .await
+            .unwrap();
+        assert!(up.ok(), "{:?}", up.failures());
+        fx.cloud.faults().arm(FaultPlan {
+            at_call,
+            mode: FaultMode::ErrorBefore(ErrorKind::Transient),
+        });
+        match fx.engine().destroy(&target(), &opts()).await {
+            Err(EngineError::State(_)) => {}
+            down => {
+                let failures = down.map(|r| format!("{:?}", r.failures()));
+                assert_eq!(failures.as_deref().ok(), Some("[]"), "call {at_call}");
+                assert_eq!(
+                    fx.cloud.total_objects(),
+                    0,
+                    "left over after call {at_call}"
+                );
+                finished += 1;
+            }
+        }
+    }
+    assert!(
+        finished >= 10,
+        "only {finished} provider calls were exercised"
+    );
 }
