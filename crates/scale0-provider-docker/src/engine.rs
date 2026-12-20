@@ -536,21 +536,28 @@ impl ContainerBackend for BollardBackend {
         tag: &str,
         labels: &Labels,
     ) -> Result<(), BackendError> {
-        let tarball = tokio::task::spawn_blocking(move || tar_context(&context))
-            .await
-            .map_err(|e| BackendError::Other(format!("tar task failed: {e}")))?
-            .map_err(BackendError::Invalid)?;
+        let remote = context.to_str().filter(|c| c.starts_with("https://"));
         let lbl: HashMap<String, String> = hm(labels);
-        let opts = BuildImageOptionsBuilder::new()
+        let mut opts = BuildImageOptionsBuilder::new()
             .dockerfile("Dockerfile")
             .t(tag)
             .labels(&lbl)
             .rm(true)
-            .forcerm(true)
-            .build();
+            .forcerm(true);
+        let body = if let Some(url) = remote {
+            opts = opts.remote(url);
+            // The daemon ignores the body; bollard requires one.
+            Vec::new()
+        } else {
+            let dir = context.clone();
+            tokio::task::spawn_blocking(move || tar_context(&dir))
+                .await
+                .map_err(|e| BackendError::Other(format!("tar task failed: {e}")))?
+                .map_err(BackendError::Invalid)?
+        };
         let mut stream =
             self.docker
-                .build_image(opts, None, Some(bollard::body_full(tarball.into())));
+                .build_image(opts.build(), None, Some(bollard::body_full(body.into())));
         while let Some(item) = stream.next().await {
             let info = item.map_err(classify)?;
             if let Some(err) = info.error_detail.and_then(|d| d.message) {

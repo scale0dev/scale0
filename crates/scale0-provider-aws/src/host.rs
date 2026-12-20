@@ -54,7 +54,7 @@ fn user_data(cfg: &HostConfig, sha: &str) -> Result<String, ProviderError> {
         r#"#!/bin/bash
 set -euo pipefail
 exec > >(tee -a /var/log/scale0-bootstrap.log) 2>&1
-dnf install -y docker
+dnf install -y docker git
 systemctl enable --now docker
 mkdir -p /etc/scale0 /opt/scale0
 cat > /etc/scale0/host.json <<'JSON'

@@ -63,6 +63,10 @@ pub async fn digest_all(
     tokio::task::spawn_blocking(move || {
         let mut out = BTreeMap::new();
         for c in contexts {
+            // A git URL names its commit; there is no local tree to hash.
+            if c.starts_with("https://") {
+                continue;
+            }
             let d = digest_dir(&root.join(&c))?;
             out.insert(c, d);
         }

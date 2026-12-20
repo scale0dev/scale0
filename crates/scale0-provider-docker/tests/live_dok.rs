@@ -313,3 +313,32 @@ port = 8080
     teardown(&e).await;
     assert_eq!(residue(&e.backend, &org).await, Vec::<String>::new());
 }
+
+/// BLD-004: the daemon fetches and builds a pinned public repository (needs the internet).
+#[tokio::test]
+async fn bld004_builds_from_a_pinned_git_url() {
+    const SOURCE: &str = "https://github.com/crccheck/docker-hello-world.git#bbed28cb775515c10d98d8e807aae4ac06e0fa8c";
+    let dir = tempfile::tempdir().unwrap();
+    let Some(e) = env("gitbuild", dir.path()).await else {
+        panic!("no Docker engine is reachable");
+    };
+    let org = e.target.org_id.to_string();
+    let s = stack(&format!(
+        "name = \"dokgit\"\nprovider = \"docker\"\nregion = \"local\"\n\n\
+         [services.app]\nbuild = \"{SOURCE}\"\nport = 8000\n"
+    ));
+    let report = e
+        .engine
+        .up(&e.target, &s, &RunOptions::default())
+        .await
+        .unwrap();
+    assert!(report.ok(), "up failed: {:?}", report.failures());
+    let images = e
+        .backend
+        .list(ObjKind::Image, &[("scale0.org_id", org.as_str())])
+        .await
+        .unwrap();
+    assert_eq!(images.len(), 1, "one labelled image per build: {images:?}");
+    teardown(&e).await;
+    assert_eq!(residue(&e.backend, &org).await, Vec::<String>::new());
+}

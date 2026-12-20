@@ -612,10 +612,18 @@ impl DockerSession {
                 Ok((reference.clone(), false))
             }
             ImageSource::Build { context, digest } => {
-                let dir = self.config.context_root.join(context);
+                // A git URL is fetched by the daemon; only local paths are under `context_root`.
+                let remote = context.starts_with("https://");
+                let dir = if remote {
+                    std::path::PathBuf::from(context)
+                } else {
+                    self.config.context_root.join(context)
+                };
                 // The engine normally supplies the digest (ADR-0021); hash locally otherwise.
                 let hash = if digest.len() >= 12 {
                     digest.clone()
+                } else if remote {
+                    hex::encode(<sha2::Sha256 as sha2::Digest>::digest(context.as_bytes()))
                 } else {
                     op.guard(async {
                         hash_context(dir.clone())
