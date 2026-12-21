@@ -3,7 +3,7 @@
 
 use crate::capabilities::Capabilities;
 use crate::context::{Connection, OpContext};
-use crate::error::ProviderError;
+use crate::error::{ErrorKind, ProviderError};
 use crate::ids::{OrgId, ProviderId, ResourceKey, StackId};
 use crate::marker::OwnershipMarker;
 use crate::observed::{Observed, ProviderData, Status};
@@ -209,6 +209,31 @@ pub trait Provider: Send + Sync {
     ) -> Result<Box<dyn Session>, ProviderError>;
 }
 
+/// A point a data store can be restored to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backup {
+    pub id: String,
+    /// RFC 3339, empty while the provider does not report it yet.
+    pub created_at: String,
+    /// Only a complete restore point can be restored.
+    pub complete: bool,
+}
+
+/// One line a workload wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogLine {
+    /// Milliseconds since the Unix epoch.
+    pub at_ms: i64,
+    pub text: String,
+}
+
+fn no_restore_points(resource: &ResourceRef) -> ProviderError {
+    ProviderError::new(
+        ErrorKind::Unsupported,
+        format!("{} has no restore points on this provider", resource.key),
+    )
+}
+
 /// An authenticated, tenant-scoped handle to a provider.
 #[async_trait]
 pub trait Session: Send + Sync {
@@ -260,4 +285,48 @@ pub trait Session: Send + Sync {
         req: &CostRequest,
         op: &OpContext,
     ) -> Result<CostEstimate, ProviderError>;
+
+    /// Start a restore point of a data store. Non-blocking: poll [`Session::backups`].
+    /// `Unsupported` when this provider has none for the resource, which is the default.
+    async fn back_up(
+        &self,
+        resource: &ResourceRef,
+        _op: &OpContext,
+    ) -> Result<Backup, ProviderError> {
+        Err(no_restore_points(resource))
+    }
+
+    /// The restore points of a data store, newest first.
+    async fn backups(
+        &self,
+        resource: &ResourceRef,
+        _op: &OpContext,
+    ) -> Result<Vec<Backup>, ProviderError> {
+        Err(no_restore_points(resource))
+    }
+
+    /// The last `lines` lines (oldest first) a workload wrote in the last six hours. Read only.
+    /// `Unsupported` when this provider keeps no logs for it, which is the default.
+    async fn logs(
+        &self,
+        resource: &ResourceRef,
+        _lines: u32,
+        _op: &OpContext,
+    ) -> Result<Vec<LogLine>, ProviderError> {
+        Err(ProviderError::new(
+            ErrorKind::Unsupported,
+            format!("{} has no logs on this provider", resource.key),
+        ))
+    }
+
+    /// Replace the data of a store with a restore point. Non-blocking and resumable: call again
+    /// until it returns `true`.
+    async fn restore(
+        &self,
+        resource: &ResourceRef,
+        _backup: &str,
+        _op: &OpContext,
+    ) -> Result<bool, ProviderError> {
+        Err(no_restore_points(resource))
+    }
 }

@@ -126,4 +126,18 @@ pub enum RemoteAction {
         #[arg(long)]
         confirm: Option<String>,
     },
+    /// List the restore points of a hosted stack's databases.
+    Backups { stack: String },
+    /// Replace a database's data with a restore point (it is unavailable meanwhile).
+    Restore {
+        stack: String,
+        /// A restore point from `backups`.
+        point: String,
+        /// The database's service name.
+        #[arg(long, default_value = "postgres")]
+        store: String,
+        /// Type the stack as `<project>/<env>` to confirm.
+        #[arg(long)]
+        confirm: Option<String>,
+    },
 }

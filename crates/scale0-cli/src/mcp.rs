@@ -115,6 +115,20 @@ fn tools() -> Value {
             "Status and error of a deploy or destroy.",
             Some(("operation_id", "the id returned by deploy or destroy"))
         ),
+        json!({
+            "name": "logs",
+            "description": "The last lines a service wrote (oldest first, at most 500). Read only.",
+            "inputSchema": { "type": "object", "required": ["environment"], "properties": {
+                "environment": { "type": "string", "description": "`project/env`, e.g. `shop/preview`" },
+                "service": { "type": "string", "description": "the service's name; optional when there is one" },
+                "lines": { "type": "integer", "description": "how many lines, default 100" },
+            } },
+        }),
+        tool(
+            "diagnose",
+            "Why an environment is not working: the failed deploy, services that are down with their last lines, and what to do. Read only.",
+            env
+        ),
     ])
 }
 
@@ -186,6 +200,32 @@ async fn call_tool<C: ControlPlane>(
                 json!({ "confirm": reference }),
             )
             .await
+        }
+        "logs" => {
+            let id = stack_id(api, argument(arguments, "environment")?).await?;
+            let mut query = Vec::new();
+            if let Some(service) = arguments["service"].as_str().filter(|s| !s.is_empty()) {
+                if !service
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                {
+                    return Err(Failure::new("invalid_argument", "not a service name"));
+                }
+                query.push(format!("service={service}"));
+            }
+            if let Some(lines) = arguments["lines"].as_u64() {
+                query.push(format!("lines={}", lines.min(500)));
+            }
+            let query = if query.is_empty() {
+                String::new()
+            } else {
+                format!("?{}", query.join("&"))
+            };
+            api.get(&format!("/v1/stacks/{id}/logs{query}")).await
+        }
+        "diagnose" => {
+            let id = stack_id(api, argument(arguments, "environment")?).await?;
+            api.get(&format!("/v1/stacks/{id}/diagnosis")).await
         }
         "operation_status" => {
             let id = argument(arguments, "operation_id")?;
@@ -363,7 +403,7 @@ mod tests {
         let init = rpc(&api, "initialize", json!({})).await;
         assert_eq!(init["result"]["protocolVersion"], PROTOCOL_VERSION);
         let list = rpc(&api, "tools/list", json!({})).await;
-        assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(5));
+        assert_eq!(list["result"]["tools"].as_array().map(Vec::len), Some(7));
         let note = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
         assert!(handle(&api, note).await.is_none());
         let bad = handle(&api, "{").await.unwrap_or_default();
@@ -387,6 +427,53 @@ mod tests {
                 json!({ "confirm": "shop/dev" })
             )]
         );
+    }
+
+    #[tokio::test]
+    async fn mcp007_logs_and_diagnosis_only_read() {
+        let api = Fake::default();
+        let ask = |name: &str, arguments: Value| json!({ "name": name, "arguments": arguments });
+        let one = rpc(
+            &api,
+            "tools/call",
+            ask(
+                "logs",
+                json!({ "environment": "shop/dev", "service": "web", "lines": 100000 }),
+            ),
+        )
+        .await;
+        assert!(
+            text(&one).contains("/v1/stacks/s1/logs?service=web&lines=500"),
+            "{one}"
+        );
+        let plain = rpc(
+            &api,
+            "tools/call",
+            ask("logs", json!({ "environment": "shop/dev" })),
+        )
+        .await;
+        assert!(text(&plain).contains("/v1/stacks/s1/logs\""), "{plain}");
+        let why = rpc(
+            &api,
+            "tools/call",
+            ask("diagnose", json!({ "environment": "shop/dev" })),
+        )
+        .await;
+        assert!(text(&why).contains("/v1/stacks/s1/diagnosis"), "{why}");
+        for bad in [
+            ask(
+                "logs",
+                json!({ "environment": "shop/dev", "service": "../x?y=1" }),
+            ),
+            ask("logs", json!({ "environment": "shop/none" })),
+            ask("diagnose", json!({})),
+        ] {
+            assert_eq!(
+                rpc(&api, "tools/call", bad).await["result"]["isError"],
+                true
+            );
+        }
+        assert!(api.posts.lock().map(|p| p.is_empty()).unwrap_or(false));
     }
 
     #[tokio::test]

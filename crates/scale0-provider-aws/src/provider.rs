@@ -6,11 +6,12 @@ use crate::connect::{Bound, bind};
 use crate::{balancer, chanres, containers, database, discover, host, network, registry};
 use async_trait::async_trait;
 use scale0_provider_sdk::{
-    API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Branching, Capabilities,
-    ColdStartClass, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope, ErrorKind,
-    IngressSupport, Lifecycle, NetworkSupport, Observed, OpContext, OwnershipMode, PreflightCheck,
-    PreflightReport, PreflightRequest, Provider, ProviderError, ProviderId, ResourceKey,
-    ResourceKind, ResourceRef, ResourceSpec, ScaleToZero, Session, StorePlacement, StoreSupport,
+    API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Backup, Branching,
+    Capabilities, ColdStartClass, Connection, CostEstimate, CostRequest, Discovered,
+    DiscoveryScope, ErrorKind, IngressSupport, Lifecycle, LogLine, NetworkSupport, Observed,
+    OpContext, OwnershipMode, PreflightCheck, PreflightReport, PreflightRequest, Provider,
+    ProviderError, ProviderId, ResourceKey, ResourceKind, ResourceRef, ResourceSpec, ScaleToZero,
+    Session, StorePlacement, StoreSupport,
 };
 use scale0_spec::{ComputeModel, StoreKind};
 use std::collections::BTreeMap;
@@ -112,7 +113,7 @@ pub fn capabilities() -> Capabilities {
         scale_to_zero: ScaleToZero::ContainerLevel,
         cold_start: ColdStartClass::Seconds,
         ownership,
-        db_branching: Branching::None,
+        db_branching: Branching::SnapshotRestore,
         regions: None,
         max_concurrent_ops: 4,
         immutable_fields: immutable,
@@ -278,6 +279,19 @@ impl AwsSession {
             ResourceKind::Ingress => balancer::delete(b, op, &self.opts, key).await,
             _ => Ok(()),
         }
+    }
+}
+
+impl AwsSession {
+    /// Restore points exist for managed databases only.
+    fn managed_store(&self, resource: &ResourceRef) -> Result<(), ProviderError> {
+        if resource.key.kind() == ResourceKind::Store && self.has_containers() {
+            return Ok(());
+        }
+        Err(ProviderError::new(
+            ErrorKind::Unsupported,
+            format!("{} has no restore points", resource.key),
+        ))
     }
 }
 
@@ -524,6 +538,49 @@ impl Session for AwsSession {
         .await?;
         found.extend(Box::pin(chanres::discover(&self.bound, op, &self.opts, scope)).await?);
         Ok(dedupe(found))
+    }
+
+    async fn logs(
+        &self,
+        resource: &ResourceRef,
+        lines: u32,
+        op: &OpContext,
+    ) -> Result<Vec<LogLine>, ProviderError> {
+        if resource.key.kind() != ResourceKind::Workload || !self.has_containers() {
+            return Err(ProviderError::new(
+                ErrorKind::Unsupported,
+                format!("{} has no logs", resource.key),
+            ));
+        }
+        containers::logs(&self.bound, op, &resource.key, lines).await
+    }
+
+    async fn back_up(
+        &self,
+        resource: &ResourceRef,
+        op: &OpContext,
+    ) -> Result<Backup, ProviderError> {
+        self.managed_store(resource)?;
+        Box::pin(database::back_up(&self.bound, op, &resource.key)).await
+    }
+
+    async fn backups(
+        &self,
+        resource: &ResourceRef,
+        op: &OpContext,
+    ) -> Result<Vec<Backup>, ProviderError> {
+        self.managed_store(resource)?;
+        Box::pin(database::backups(&self.bound, op, &resource.key)).await
+    }
+
+    async fn restore(
+        &self,
+        resource: &ResourceRef,
+        backup: &str,
+        op: &OpContext,
+    ) -> Result<bool, ProviderError> {
+        self.managed_store(resource)?;
+        Box::pin(database::restore(&self.bound, op, &resource.key, backup)).await
     }
 
     async fn lifecycle(

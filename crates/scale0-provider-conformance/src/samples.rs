@@ -65,6 +65,7 @@ pub fn store(name: &str, kind: StoreKind, placement: StorePlacement) -> StoreSpe
         shared: false,
         queue_backend: None,
         bucket: None,
+        seed_from: None,
         placement,
         network: net_key(),
     }

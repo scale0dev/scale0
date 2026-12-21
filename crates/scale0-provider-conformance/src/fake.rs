@@ -8,10 +8,10 @@
 use crate::fault::{Decision, FaultInjector};
 use async_trait::async_trait;
 use scale0_provider_sdk::{
-    AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, AuthSpec, Branching, Capabilities,
+    AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, AuthSpec, Backup, Branching, Capabilities,
     ColdStartClass, Confidence, Connection, CostEstimate, CostLine, CostRequest, Discovered,
     DiscoveryScope, ErrorKind, Exposure, GeneratedSecret, GpuSupport, IngressSupport, Lifecycle,
-    NetworkSupport, Observed, OpContext, OrgId, Outputs, OwnershipMarker, PreflightCheck,
+    LogLine, NetworkSupport, Observed, OpContext, OrgId, Outputs, OwnershipMarker, PreflightCheck,
     PreflightReport, PreflightRequest, Provider, ProviderData, ProviderError, ProviderId,
     ResourceKey, ResourceKind, ResourceRef, ResourceSpec, ScaleToZero, SecretValue, Session,
     StackId, Status, StoreSupport,
@@ -107,6 +107,15 @@ struct Cloud {
     next_id: u64,
     mutations: u64,
     scripted: VecDeque<ErrorKind>,
+    /// Restore points by store key, oldest first.
+    backups: BTreeMap<String, Vec<String>>,
+    /// Restores in progress, to need a second call.
+    restoring: BTreeSet<String>,
+    refuse_backups: bool,
+    /// What workloads wrote, by key, oldest first.
+    logs: BTreeMap<String, Vec<String>>,
+    /// Restore points, restores and workload applies, in the order they happened.
+    history: Vec<String>,
 }
 
 struct Inner {
@@ -511,8 +520,146 @@ impl FakeSession {
     }
 }
 
+impl FakeCloud {
+    /// Make every further restore point fail.
+    pub fn refuse_backups(&self) {
+        lock(&self.inner.cloud).refuse_backups = true;
+    }
+
+    /// Pretend the workload `key` (as written by `ResourceKey`'s `Display`) wrote `line`.
+    pub fn write_log(&self, key: &str, line: &str) {
+        lock(&self.inner.cloud)
+            .logs
+            .entry(key.to_string())
+            .or_default()
+            .push(line.to_string());
+    }
+
+    /// Restore points, restores and workload applies, in order.
+    #[must_use]
+    pub fn history(&self) -> Vec<String> {
+        lock(&self.inner.cloud).history.clone()
+    }
+}
+
+impl FakeSession {
+    fn store_of(&self, resource: &ResourceRef) -> Result<String, ProviderError> {
+        if resource.key.kind() != ResourceKind::Store {
+            return Err(ProviderError::new(
+                ErrorKind::InvalidSpec,
+                "only stores have restore points",
+            ));
+        }
+        Ok(resource.key.to_string())
+    }
+}
+
 #[async_trait]
 impl Session for FakeSession {
+    async fn back_up(
+        &self,
+        resource: &ResourceRef,
+        op: &OpContext,
+    ) -> Result<Backup, ProviderError> {
+        self.check_tenant(op)?;
+        let store = self.store_of(resource)?;
+        let mut cloud = lock(&self.cloud.inner.cloud);
+        if cloud.refuse_backups {
+            return Err(ProviderError::new(
+                ErrorKind::QuotaExceeded {
+                    quota: "restore points".into(),
+                    hint_url: None,
+                },
+                "no room for another restore point",
+            ));
+        }
+        let all = cloud.backups.entry(store.clone()).or_default();
+        let id = format!("{}-{}", store.replace('/', "-"), all.len() + 1);
+        all.push(id.clone());
+        cloud.history.push(format!("backup {store}"));
+        Ok(Backup {
+            id,
+            created_at: String::new(),
+            complete: false,
+        })
+    }
+
+    async fn logs(
+        &self,
+        resource: &ResourceRef,
+        lines: u32,
+        op: &OpContext,
+    ) -> Result<Vec<LogLine>, ProviderError> {
+        self.check_tenant(op)?;
+        let cloud = lock(&self.cloud.inner.cloud);
+        let all = cloud
+            .logs
+            .get(&resource.key.to_string())
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let skip = all
+            .len()
+            .saturating_sub(usize::try_from(lines).unwrap_or(usize::MAX));
+        Ok(all
+            .iter()
+            .enumerate()
+            .skip(skip)
+            .map(|(i, text)| LogLine {
+                at_ms: 1_700_000_000_000 + i64::try_from(i).unwrap_or(0),
+                text: text.clone(),
+            })
+            .collect())
+    }
+
+    async fn backups(
+        &self,
+        resource: &ResourceRef,
+        op: &OpContext,
+    ) -> Result<Vec<Backup>, ProviderError> {
+        self.check_tenant(op)?;
+        let store = self.store_of(resource)?;
+        let cloud = lock(&self.cloud.inner.cloud);
+        Ok(cloud
+            .backups
+            .get(&store)
+            .into_iter()
+            .flatten()
+            .rev()
+            .map(|id| Backup {
+                id: id.clone(),
+                created_at: String::new(),
+                complete: true,
+            })
+            .collect())
+    }
+
+    async fn restore(
+        &self,
+        resource: &ResourceRef,
+        backup: &str,
+        op: &OpContext,
+    ) -> Result<bool, ProviderError> {
+        self.check_tenant(op)?;
+        let store = self.store_of(resource)?;
+        let mut cloud = lock(&self.cloud.inner.cloud);
+        if !cloud
+            .backups
+            .get(&store)
+            .is_some_and(|all| all.iter().any(|id| id == backup))
+        {
+            return Err(ProviderError::new(
+                ErrorKind::NotFound,
+                format!("{store} has no restore point {backup}"),
+            ));
+        }
+        if cloud.restoring.insert(store.clone()) {
+            return Ok(false);
+        }
+        cloud.restoring.remove(&store);
+        cloud.history.push(format!("restore {store} {backup}"));
+        Ok(true)
+    }
+
     async fn preflight(
         &self,
         req: &PreflightRequest,
@@ -624,6 +771,18 @@ impl Session for FakeSession {
     ) -> Result<ApplyOutcome, ProviderError> {
         let after = self.begin(op).await?;
         self.check_tenant(op)?;
+        if matches!(req.spec, ResourceSpec::Workload(_)) {
+            lock(&self.cloud.inner.cloud)
+                .history
+                .push(format!("apply {}", req.key));
+        }
+        if let ResourceSpec::Store(store) = &req.spec
+            && let Some(point) = &store.seed_from
+        {
+            lock(&self.cloud.inner.cloud)
+                .history
+                .push(format!("seed {} {point}", req.key));
+        }
         let unclassified = self.cloud.has(Defect::UnclassifiedErrors);
         if self.cloud.has(Defect::BlocksUntilReady)
             && matches!(req.spec, ResourceSpec::Host(_) | ResourceSpec::Store(_))

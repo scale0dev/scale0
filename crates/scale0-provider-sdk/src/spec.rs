@@ -231,6 +231,9 @@ pub struct StoreSpec {
     pub shared: bool,
     pub queue_backend: Option<QueueBackend>,
     pub bucket: Option<String>,
+    /// The restore point a new database starts from. Used only when it is created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed_from: Option<String>,
     pub placement: StorePlacement,
     pub network: ResourceKey,
 }

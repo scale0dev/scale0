@@ -51,6 +51,7 @@ fn store(on_host: bool, branching: bool) -> StoreSpec {
         shared: false,
         queue_backend: None,
         bucket: None,
+        seed_from: None,
         placement: if on_host {
             StorePlacement::OnHost {
                 host: ResourceKey::new(ResourceKind::Host, "h"),

@@ -13,11 +13,12 @@ use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
 use futures_util::stream::FuturesUnordered;
 use scale0_provider_sdk::{
-    ApplyRequest, Capabilities, Connection, CostEstimate, CostRequest, Discovered, DiscoveryScope,
-    ErrorKind, MarkerBase, Observed, OpContext, OwnershipMode, PreflightRequest, Provider,
-    ProviderError, ResourceKey, ResourceRef, ResourceSpec, Session, StorePlacement, TraceFields,
+    ApplyRequest, Backup, Capabilities, Connection, CostEstimate, CostRequest, Discovered,
+    DiscoveryScope, ErrorKind, LogLine, MarkerBase, Observed, OpContext, OwnershipMode,
+    PreflightRequest, Provider, ProviderError, ResourceKey, ResourceRef, ResourceSpec, Session,
+    StorePlacement, TraceFields,
 };
-use scale0_spec::{ComputeModel, ResolvedStack, StackMode};
+use scale0_spec::{ComputeModel, ResolvedStack, StackMode, StoreKind};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
@@ -370,6 +371,8 @@ impl Engine {
             let failed = pre.checks.into_iter().filter(|c| !c.passed).collect();
             return Err(EngineError::PreflightFailed(failed));
         }
+        // Before anything changes: a restore point of each database a changed service reads.
+        run.restore_points(&plan).await?;
         let tasks = run.up_tasks(&plan).await;
         let results = run.schedule(tasks).await?;
         let report = run.up_report(&plan, &results);
@@ -378,6 +381,93 @@ impl Engine {
             ok: report.ok(),
         });
         Ok(report)
+    }
+
+    /// The restore points of one data store, newest first.
+    ///
+    /// # Errors
+    /// The store has none, or the provider cannot be reached.
+    pub async fn backups(
+        &self,
+        t: &Target,
+        store: &ResourceKey,
+    ) -> Result<Vec<Backup>, EngineError> {
+        let op_id = uuid::Uuid::now_v7().to_string();
+        let state = self.load_or_new(t).await?;
+        let run = self
+            .start_run(t, &op_id, &RunOptions::default(), state)
+            .await?;
+        Ok(run
+            .session()?
+            .backups(&ResourceRef::from_key(store.clone()), &run.ctx("backups"))
+            .await?)
+    }
+
+    /// The last `lines` lines a workload wrote (oldest first).
+    ///
+    /// # Errors
+    /// The provider has no logs for it or could not read them.
+    pub async fn logs(
+        &self,
+        t: &Target,
+        workload: &ResourceKey,
+        lines: u32,
+    ) -> Result<Vec<LogLine>, EngineError> {
+        let op_id = uuid::Uuid::now_v7().to_string();
+        let state = self.load_or_new(t).await?;
+        let run = self
+            .start_run(t, &op_id, &RunOptions::default(), state)
+            .await?;
+        Ok(run
+            .session()?
+            .logs(
+                &ResourceRef::from_key(workload.clone()),
+                lines,
+                &run.ctx("logs"),
+            )
+            .await?)
+    }
+
+    /// Replace the data of one store with a restore point. Always needs the confirmation token
+    /// [`restore_token`], whatever the environment.
+    ///
+    /// # Errors
+    /// Not confirmed, unknown store or restore point, or the restore did not finish in time (it
+    /// resumes when run again).
+    pub async fn restore(
+        &self,
+        t: &Target,
+        store: &ResourceKey,
+        backup: &str,
+        opts: &RunOptions,
+    ) -> Result<(), EngineError> {
+        let token = restore_token(t, store, backup);
+        if opts.confirmation.as_deref() != Some(&token) {
+            return Err(EngineError::ConfirmationRequired {
+                digest: token,
+                keys: vec![store.clone()],
+            });
+        }
+        let op_id = uuid::Uuid::now_v7().to_string();
+        let _lock = self.lock(t, &op_id, "restore").await?;
+        let state = self.load_or_new(t).await?;
+        if !state.resources.contains_key(store) {
+            return Err(EngineError::Provider(ProviderError::new(
+                ErrorKind::NotFound,
+                format!("{store} is not part of this environment"),
+            )));
+        }
+        self.events.emit(EngineEvent::RunStarted {
+            op_id: op_id.clone(),
+            operation: "restore".into(),
+        });
+        let run = self.start_run(t, &op_id, opts, state).await?;
+        let done = run.restore_one(store, backup).await;
+        self.events.emit(EngineEvent::RunFinished {
+            op_id,
+            ok: done.is_ok(),
+        });
+        done
     }
 
     /// Delete everything of this environment: state plus whatever `discover` finds.
@@ -707,6 +797,12 @@ impl Engine {
     }
 }
 
+/// The confirmation a restore needs: it names exactly what is overwritten and with what.
+#[must_use]
+pub fn restore_token(t: &Target, store: &ResourceKey, backup: &str) -> String {
+    format!("restore:{}/{}:{store}:{backup}", t.stack_id, t.env)
+}
+
 /// How much longer than usual a resource may take: managed services are created and deleted in
 /// minutes to a quarter of an hour, where a container on a host takes seconds.
 fn patience(spec: &ResourceSpec) -> u32 {
@@ -813,6 +909,94 @@ impl Run<'_> {
 
     fn caps(&self) -> &Capabilities {
         self.eng.provider.capabilities()
+    }
+
+    /// Take and wait for a restore point of every managed database read by a service this plan
+    /// changes. Providers without restore points are passed over; a failure stops the deploy.
+    async fn restore_points(&self, plan: &Plan) -> Result<(), EngineError> {
+        let read: std::collections::BTreeSet<&ResourceKey> = plan
+            .changes()
+            .filter_map(|step| match &step.spec {
+                Some(ResourceSpec::Workload(w)) => Some(&w.consumes),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let existing: Vec<ResourceKey> = {
+            let state = self.store.lock().await;
+            read.into_iter()
+                .filter(|key| {
+                    state.resources.get(*key).is_some_and(|r| {
+                        r.observed.is_some()
+                            && matches!(&r.desired_spec, Some(ResourceSpec::Store(s))
+                                if s.placement == StorePlacement::Managed
+                                    && s.kind == StoreKind::Postgres)
+                    })
+                })
+                .cloned()
+                .collect()
+        };
+        for key in existing {
+            self.restore_point(&key).await?;
+        }
+        Ok(())
+    }
+
+    async fn restore_point(&self, key: &ResourceKey) -> Result<(), EngineError> {
+        let r = ResourceRef::from_key(key.clone());
+        let session = self.session()?;
+        let taken = match session
+            .back_up(&r, &self.ctx(&format!("backup:{key}")))
+            .await
+        {
+            Ok(b) => b,
+            Err(e) if e.kind == ErrorKind::Unsupported => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        self.emit(EngineEvent::NodeStarted {
+            key: key.clone(),
+            action: "restore point".into(),
+        });
+        for _ in 0..self.eng.config.max_polls.saturating_mul(SLOW) {
+            let all = session
+                .backups(&r, &self.ctx(&format!("backups:{key}")))
+                .await?;
+            if all.iter().any(|b| b.id == taken.id && b.complete) {
+                return Ok(());
+            }
+            if self.cancel.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            self.pause(self.eng.config.poll_interval).await;
+        }
+        Err(EngineError::Provider(ProviderError::new(
+            ErrorKind::Timeout,
+            format!("the restore point of {key} did not finish in time; nothing was deployed"),
+        )))
+    }
+
+    async fn restore_one(&self, key: &ResourceKey, backup: &str) -> Result<(), EngineError> {
+        let r = ResourceRef::from_key(key.clone());
+        let session = self.session()?;
+        self.emit(EngineEvent::NodeStarted {
+            key: key.clone(),
+            action: "restore".into(),
+        });
+        for _ in 0..self.eng.config.max_polls.saturating_mul(SLOW) {
+            let ctx = self.patient_ctx(&format!("restore:{key}"), SLOW);
+            if session.restore(&r, backup, &ctx).await? {
+                self.emit(EngineEvent::NodeReady { key: key.clone() });
+                return Ok(());
+            }
+            if self.cancel.is_cancelled() {
+                return Err(EngineError::Cancelled);
+            }
+            self.pause(self.eng.config.poll_interval).await;
+        }
+        Err(EngineError::Provider(ProviderError::new(
+            ErrorKind::Timeout,
+            format!("the restore of {key} did not finish in time; run it again to resume"),
+        )))
     }
 
     fn scope(&self) -> DiscoveryScope {

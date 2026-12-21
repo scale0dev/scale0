@@ -17,7 +17,7 @@ pub mod state;
 pub use backends::{LocalFileBackend, MemoryBackend};
 pub use engine::{
     Drift, DriftKind, Engine, EngineConfig, NodeStatus, RunOptions, RunOutcome, RunReport, Target,
-    destroy_token,
+    destroy_token, restore_token,
 };
 pub use error::{EngineError, LeakReport, LeakedObject, PlanError, StateError};
 pub use events::{EngineEvent, EventSink, MemorySecretSink, NullSink, SecretSink, VecSink};

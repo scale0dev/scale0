@@ -102,6 +102,10 @@ pub struct Store {
     pub shared: bool,
     pub queue_backend: Option<QueueBackend>,
     pub bucket: Option<String>,
+    /// The restore point a new database starts from (previews of a branching database). Set by
+    /// the control plane, never by the config.
+    #[serde(default)]
+    pub seed_from: Option<String>,
 }
 
 fn to_volume(v: &VolumeConfig) -> Volume {
@@ -153,6 +157,7 @@ impl StackConfig {
                         shared: svc.shared,
                         queue_backend: svc.provider,
                         bucket: svc.bucket.clone(),
+                        seed_from: None,
                     },
                 );
                 continue;

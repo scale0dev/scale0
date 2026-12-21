@@ -24,8 +24,8 @@ use aws_sdk_ecs::types::{
 use aws_sdk_ssm::types::ParameterType;
 use scale0_provider_docker::names::env_prefix;
 use scale0_provider_sdk::{
-    ApplyOutcome, ApplyRequest, ErrorKind, Exposure, ImageSource, Observed, OpContext, Outputs,
-    ProviderData, ProviderError, ResourceKey, ResourceKind, Status, WorkloadSpec,
+    ApplyOutcome, ApplyRequest, ErrorKind, Exposure, ImageSource, LogLine, Observed, OpContext,
+    Outputs, ProviderData, ProviderError, ResourceKey, ResourceKind, Status, WorkloadSpec,
 };
 use scale0_spec::MachineSize;
 use std::collections::BTreeMap;
@@ -87,6 +87,72 @@ async fn pause(op: &OpContext, secs: u64) -> Result<(), ProviderError> {
 
 fn built<T, E: std::fmt::Display>(r: Result<T, E>) -> Result<T, ProviderError> {
     r.map_err(|e| ProviderError::internal(e.to_string()))
+}
+
+const LOG_WINDOW_MS: i64 = 6 * 60 * 60 * 1000;
+/// Pages of the log read; one page holds up to a megabyte or 10,000 events.
+const LOG_PAGES: usize = 20;
+
+/// The last `lines` lines of a workload's log group, oldest first (LOG-002).
+pub async fn logs(
+    b: &Bound,
+    op: &OpContext,
+    key: &ResourceKey,
+    lines: u32,
+) -> Result<Vec<LogLine>, ProviderError> {
+    let n = names(op, key);
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+        - LOG_WINDOW_MS;
+    let mut out: Vec<LogLine> = Vec::new();
+    let mut token: Option<String> = None;
+    for _ in 0..LOG_PAGES {
+        let r = b
+            .gate
+            .read(
+                op,
+                "logs:FilterLogEvents",
+                b.clients
+                    .logs
+                    .filter_log_events()
+                    .log_group_name(&n.log_group)
+                    .start_time(since)
+                    .set_next_token(token.clone())
+                    .send(),
+            )
+            .await;
+        let page = match r {
+            Ok(p) => p,
+            Err(e)
+                if matches!(e.kind, ErrorKind::NotFound)
+                    || e.to_string().contains("ResourceNotFoundException") =>
+            {
+                return Ok(Vec::new());
+            }
+            Err(e) => return Err(e),
+        };
+        out.extend(page.events().iter().filter_map(|e| {
+            Some(LogLine {
+                at_ms: e.timestamp()?,
+                text: e.message()?.trim_end().to_string(),
+            })
+        }));
+        // Keep only what can still be wanted, so a long log does not grow without bound.
+        let keep = usize::try_from(lines).unwrap_or(usize::MAX);
+        if out.len() > keep.saturating_mul(2).max(1000) {
+            out.drain(..out.len() - keep);
+        }
+        token = page.next_token().map(str::to_string);
+        if token.is_none() {
+            break;
+        }
+    }
+    let keep = usize::try_from(lines).unwrap_or(usize::MAX);
+    if out.len() > keep {
+        out.drain(..out.len() - keep);
+    }
+    Ok(out)
 }
 
 /// The live service, or `None` when it was never created or is gone.

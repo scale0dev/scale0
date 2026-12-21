@@ -141,6 +141,36 @@ async fn database_objects(
             },
         );
     }
+    let snapshots = b
+        .gate
+        .read(
+            op,
+            "rds:DescribeDBSnapshots",
+            b.clients
+                .rds
+                .describe_db_snapshots()
+                .snapshot_type("manual")
+                .send(),
+        )
+        .await;
+    let snapshots = match snapshots {
+        Ok(s) => s,
+        // A role from before restore points cannot have made any.
+        Err(e) if matches!(e.kind, ErrorKind::PermissionDenied { .. }) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for s in snapshots.db_snapshots() {
+        push(
+            out,
+            scope,
+            Object {
+                service: "rds",
+                kind: "database-snapshot",
+                id: s.db_snapshot_identifier().unwrap_or_default().to_string(),
+                tags: pairs(s.tag_list().iter().map(|t| (t.key(), t.value()))),
+            },
+        );
+    }
     Ok(())
 }
 

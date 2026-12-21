@@ -26,9 +26,9 @@ pub use ids::{OrgId, ProviderId, ResourceKey, ResourceKind, StackId};
 pub use marker::{MANAGED_BY, MarkerBase, OwnershipMarker};
 pub use observed::{Observed, Outputs, ProviderData, Status};
 pub use provider::{
-    API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Confidence, CostEstimate,
-    CostLine, CostRequest, Discovered, DiscoveryScope, Lifecycle, PreflightCheck, PreflightReport,
-    PreflightRequest, Provider, ResourceRef, Session,
+    API_VERSION, AccountInfo, ApiVersion, ApplyOutcome, ApplyRequest, Backup, Confidence,
+    CostEstimate, CostLine, CostRequest, Discovered, DiscoveryScope, Lifecycle, LogLine,
+    PreflightCheck, PreflightReport, PreflightRequest, Provider, ResourceRef, Session,
 };
 pub use secret::{GeneratedSecret, SecretRef, SecretResolver, SecretValue};
 pub use spec::{

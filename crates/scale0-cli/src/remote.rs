@@ -484,6 +484,73 @@ pub async fn down(
     finish(&done, &format!("down {name}"))
 }
 
+/// `scale0 remote backups <stack>`.
+pub async fn backups(reference: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let points = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/backups"),
+            None,
+        )
+        .await?;
+    let mut human = String::new();
+    for p in points.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let _ = writeln!(
+            human,
+            "{:<12} {}  {}{}",
+            p["store"].as_str().unwrap_or("?"),
+            p["id"].as_str().unwrap_or("?"),
+            p["taken_at"].as_str().unwrap_or(""),
+            if p["complete"] == true {
+                ""
+            } else {
+                " (in progress)"
+            }
+        );
+    }
+    if human.is_empty() {
+        human = format!(
+            "No restore points for {name}: one is taken before each deploy that changes a service reading a managed database."
+        );
+    }
+    Ok(Success::new(
+        json!({ "stack": name, "restore_points": points }),
+        human.trim_end().to_string(),
+    ))
+}
+
+/// `scale0 remote restore <stack> <point> --confirm <project/env>`.
+pub async fn restore(
+    reference: &str,
+    store: &str,
+    point: &str,
+    confirm: Option<&str>,
+    quiet: bool,
+) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    if confirm != Some(name.as_str()) {
+        return Err(CliError::new(
+            "confirmation_required",
+            crate::output::EXIT_CONFIRMATION,
+            format!("restoring {store} of {name} overwrites its data"),
+        )
+        .hint(format!("re-run with --confirm {name}")));
+    }
+    let acc = s
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/stacks/{id}/restore"),
+            Some(json!({ "store": store, "point": point, "confirm": name })),
+        )
+        .await?;
+    let op = acc["operation_id"].as_str().unwrap_or_default().to_string();
+    let done = s.follow(&op, quiet).await?;
+    finish(&done, &format!("restore {store} of {name}"))
+}
+
 /// `scale0 remote ps`.
 pub async fn ps() -> Result<Success, CliError> {
     let s = Session::open().await?;

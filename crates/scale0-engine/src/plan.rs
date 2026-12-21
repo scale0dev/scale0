@@ -210,6 +210,7 @@ pub fn expand(
                 shared: s.shared,
                 queue_backend: s.queue_backend,
                 bucket: s.bucket.clone(),
+                seed_from: s.seed_from.clone(),
                 placement,
                 network: net_key.clone(),
             }),

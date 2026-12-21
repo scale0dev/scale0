@@ -62,6 +62,13 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
             RemoteAction::Down { stack, confirm } => {
                 remote::down(&stack, confirm.as_deref(), g.quiet).await
             }
+            RemoteAction::Backups { stack } => remote::backups(&stack).await,
+            RemoteAction::Restore {
+                stack,
+                point,
+                store,
+                confirm,
+            } => remote::restore(&stack, &store, &point, confirm.as_deref(), g.quiet).await,
         },
         Command::Runtime { project, env } => {
             let p = project::Project::at(&project);
