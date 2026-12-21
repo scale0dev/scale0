@@ -374,11 +374,27 @@ async fn newest_build(
             })
             .map(|v| v.value().to_string())
             .unwrap_or_default();
-        let link = x
+        let mut link = x
             .logs()
             .and_then(|l| l.deep_link())
             .unwrap_or_default()
             .to_string();
+        // Why a phase failed, as the service words it (the commands are fixed text).
+        for phase in x.phases() {
+            if matches!(phase.phase_status(), Some(StatusType::Failed)) {
+                let why: Vec<&str> = phase
+                    .contexts()
+                    .iter()
+                    .filter_map(|c| c.message())
+                    .filter(|m| !m.is_empty())
+                    .collect();
+                link.push_str(&format!(
+                    " ({:?}: {})",
+                    phase.phase_type().map(|t| t.as_str()).unwrap_or("phase"),
+                    why.join("; ")
+                ));
+            }
+        }
         (
             x.build_status().cloned().unwrap_or(StatusType::InProgress),
             started_by,
