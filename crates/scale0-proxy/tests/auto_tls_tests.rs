@@ -109,3 +109,40 @@ async fn dom004_only_names_that_reach_the_host_are_ordered() {
     assert!(!SelfProbe.reaches(&upstream.to_string(), &proxy).await);
     cancel.cancel();
 }
+
+#[tokio::test]
+async fn dom004_routed_names_are_listed_when_asked_for() {
+    let upstream = spawn_upstream().await;
+    for certify_routed in [false, true] {
+        let proxy = Proxy::new(
+            FakeWaker::new(upstream),
+            ProxyConfig {
+                certify_routed,
+                ..ProxyConfig::default()
+            },
+        );
+        proxy
+            .set_routes(&RouteSet {
+                generation: 1,
+                services: vec![ServiceDef {
+                    name: "web".into(),
+                    idle_timeout_secs: None,
+                    min_replicas: 1,
+                    running_at: None,
+                }],
+                routes: ["b.example.com", "a.example.com"]
+                    .map(|host| Route {
+                        host: host.into(),
+                        service: "web".into(),
+                    })
+                    .into(),
+            })
+            .unwrap();
+        let expected: &[&str] = if certify_routed {
+            &["a.example.com", "b.example.com"]
+        } else {
+            &[]
+        };
+        assert_eq!(proxy.named_hosts(), expected);
+    }
+}

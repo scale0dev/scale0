@@ -35,6 +35,9 @@ pub struct ProxyConfig {
     /// Host-name suffixes under which an unknown host is served by the only routed service.
     /// For machines that have a public name but no configured domain. Empty by default.
     pub sole_service_suffixes: &'static [&'static str],
+    /// Also list every routed host name in [`Proxy::named_hosts`], so that certificates are
+    /// obtained for them. For hosts whose routes name their public addresses.
+    pub certify_routed: bool,
 }
 
 impl Default for ProxyConfig {
@@ -43,6 +46,7 @@ impl Default for ProxyConfig {
             wake_timeout: Duration::from_secs(15),
             max_buffered_body: 10 * 1024 * 1024,
             sole_service_suffixes: &[],
+            certify_routed: false,
         }
     }
 }
@@ -110,15 +114,20 @@ impl Proxy {
         &self.inner.challenges
     }
 
-    /// The names under a suffix rule that clients have used, oldest names kept first.
+    /// The names worth a certificate: those under a suffix rule that clients have used and, with
+    /// [`ProxyConfig::certify_routed`], those routed by name. Sorted, each once.
     #[must_use]
     pub fn named_hosts(&self) -> Vec<String> {
-        let named = self.inner.named.lock();
-        named
+        let mut names = self
+            .inner
+            .named
+            .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .cloned()
-            .collect()
+            .clone();
+        if self.inner.config.certify_routed {
+            names.extend(self.inner.routes.load().host_names().map(String::from));
+        }
+        names.into_iter().collect()
     }
 
     fn note_name(&self, host: &str) {
