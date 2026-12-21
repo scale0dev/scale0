@@ -461,7 +461,7 @@ async fn discover_where(
     Ok(out)
 }
 
-/// Seal the request's runtime secrets to the host's public key (ADR-0027). The host must be alive and
+/// Seal the request's runtime secrets to the host's public key. The host must be alive and
 /// have published its key; otherwise the apply fails as transient so the engine retries once the
 /// agent is up. Nothing is written in plaintext.
 async fn seal_for_host(

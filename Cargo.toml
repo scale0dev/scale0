@@ -6,9 +6,10 @@ members = ["crates/*"]
 version = "0.1.0"
 edition = "2024"
 publish = false
+repository = "https://github.com/scale0dev/scale0"
+homepage = "https://scale0.dev"
 
-# NOTE: this table MUST stay identical to the [workspace.lints] table in the
-# private root Cargo.toml. `scripts/check-lints-sync.sh` (private repo) enforces it.
+# Keep lint levels strict; downstream workspaces that embed these crates mirror this table.
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! What actually exists (ENG-01 §3.3).
+//! What actually exists.
 
 use crate::ids::ResourceKey;
 use crate::marker::OwnershipMarker;

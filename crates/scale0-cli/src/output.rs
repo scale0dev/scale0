@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The stable output contract (ENG-05 §2, §3): one JSON envelope on stdout, errors with stable
+//! The stable output contract (§3): one JSON envelope on stdout, errors with stable
 //! codes and exit codes.
 
 use serde::Serialize;

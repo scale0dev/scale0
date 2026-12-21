@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Workload logs (ENG-06 section 17) over the fake provider.
+//! Workload logs over the fake provider.
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 mod common;
 

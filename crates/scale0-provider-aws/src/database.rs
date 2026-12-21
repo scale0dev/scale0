@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Store` (managed PostgreSQL) → one Multi-AZ RDS instance in the private subnets, reachable
-//! from the stack's tasks only (ENG-12 §5). The password lives in a `SecureString` parameter.
+//! from the stack's tasks only. The password lives in a `SecureString` parameter.
 
 use crate::common::{
     PROVIDER_DATA_VERSION, TAG_PART, TAG_SPEC_HASH, ignore_not_found, retry_dependency, tag_spec,

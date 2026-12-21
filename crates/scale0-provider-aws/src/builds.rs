@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Source builds in the customer's account (ENG-12 §4): a CodeBuild project per registry builds
+//! Source builds in the customer's account: a CodeBuild project per registry builds
 //! the sources and pushes to the registry; images are then referred to by digest.
 //!
 //! The build specification is fixed text. Everything a user can influence (URL, commit,
@@ -45,7 +45,7 @@ phases:
 /// Where the sources come from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
-    /// A pinned `https` git URL (ADR-0029).
+    /// A pinned `https` git URL.
     Git {
         url: String,
         commit: String,

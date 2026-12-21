@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! A local build context, packed and uploaded to the state bucket for CodeBuild (ENG-12 §4).
+//! A local build context, packed and uploaded to the state bucket for CodeBuild.
 
 use crate::connect::Bound;
 use crate::provider::AwsOptions;

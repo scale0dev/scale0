@@ -61,7 +61,7 @@ impl Drop for SecretValue {
     }
 }
 
-/// Resolves secret references to values for injection into workloads at apply time (ADR-0027).
+/// Resolves secret references to values for injection into workloads at apply time.
 ///
 /// The `version` is an opaque, non-secret token that changes whenever the value changes; the
 /// engine folds it into the desired state so that rotating a secret redeploys the workload. It must

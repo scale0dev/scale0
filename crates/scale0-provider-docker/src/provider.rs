@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! The Docker provider: [`Provider`] and [`Session`] over a [`ContainerBackend`] (ENG-03).
+//! The Docker provider: [`Provider`] and [`Session`] over a [`ContainerBackend`].
 
 use crate::backend::{
     BackendError, ContainerBackend, ContainerSpec, Health, HealthSpec, Labels, NetworkDef, ObjInfo,
@@ -38,7 +38,7 @@ pub struct DockerConfig {
     pub context_root: PathBuf,
     /// Seconds a container gets to stop gracefully.
     pub stop_grace_secs: u64,
-    /// Measured cold-start class (DOK-011): `SubSecond`, p95 192 ms over 30 wakes (docs/progress/M2.md).
+    /// Measured cold-start class (DOK-011): `SubSecond`, p95 192 ms over 30 wakes.
     pub cold_start: ColdStartClass,
 }
 
@@ -52,7 +52,7 @@ impl Default for DockerConfig {
     }
 }
 
-/// Honest capabilities of the Docker provider (ENG-03 §2).
+/// Honest capabilities of the Docker provider.
 #[must_use]
 pub fn capabilities(cold_start: ColdStartClass) -> Capabilities {
     let mut stores = BTreeMap::new();
@@ -619,7 +619,7 @@ impl DockerSession {
                 } else {
                     self.config.context_root.join(context)
                 };
-                // The engine normally supplies the digest (ADR-0021); hash locally otherwise.
+                // The engine normally supplies the digest; hash locally otherwise.
                 let hash = if digest.len() >= 12 {
                     digest.clone()
                 } else if remote {
@@ -773,7 +773,7 @@ impl DockerSession {
             env.insert("PORT".into(), p.to_string());
         }
         env.extend(self.consumer_env(req, w, op).await?);
-        // Runtime secrets (ADR-0027): memory only, never in labels, state or logs.
+        // Runtime secrets: memory only, never in labels, state or logs.
         for (k, v) in &req.runtime_secrets {
             env.insert(k.clone(), v.expose().to_string());
         }

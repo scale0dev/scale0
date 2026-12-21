@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! The container-engine seam (ENG-03 §5). Docker vocabulary lives only in this crate.
+//! The container-engine seam. Docker vocabulary lives only in this crate.
 
 use async_trait::async_trait;
 use std::collections::BTreeMap;

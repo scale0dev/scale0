@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `Registry` → one ECR repository with a keep-last lifecycle policy (ENG-03 AWS §5.5).
+//! `Registry` → one ECR repository with a keep-last lifecycle policy.
 
 use crate::builds::{self, Repo};
 use crate::common::{PROVIDER_DATA_VERSION, Scope, TAG_SPEC_HASH};

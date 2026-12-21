@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A port for the DNS records a provider needs while it works, such as the proof a certificate
-//! authority asks for (ENG-12 §3). Whoever holds the zone implements it; without one the
+//! authority asks for. Whoever holds the zone implements it; without one the
 //! provider reports the records and carries on.
 
 /// Writes and removes records in a zone the caller controls.

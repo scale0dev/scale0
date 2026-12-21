@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Project discovery, the generated stack identity and `.scale0/` paths (ENG-05 §5).
+//! Project discovery, the generated stack identity and `.scale0/` paths.
 
 use crate::output::CliError;
 use scale0_spec::{ResolvedStack, SpecError, StackConfig, parse_config};

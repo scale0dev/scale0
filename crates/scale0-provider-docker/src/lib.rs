@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `scale0-provider-docker`: the local Docker provider (ENG-03).
+//! `scale0-provider-docker`: the local Docker provider.
 
 pub mod backend;
 pub mod build;

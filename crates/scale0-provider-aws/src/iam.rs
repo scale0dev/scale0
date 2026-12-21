@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Instance role + instance profile of a host (ENG-03 AWS §6 "Instance profile").
+//! Instance role + instance profile of a host.
 //! Both live under the path `/scale0/`, carry the permissions boundary when one is configured,
 //! and the role's inline policy confines the host to its own mailbox prefix.
 

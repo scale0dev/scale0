@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! The executor: `up`, `destroy`, `sweep`, `drift`, `plan`, `estimate` (ENG-02 §4-§6).
+//! The executor: `up`, `destroy`, `sweep`, `drift`, `plan`, `estimate`.
 
 use crate::error::{EngineError, LeakReport, LeakedObject, StateError};
 use crate::events::{EngineEvent, EventSink, SecretSink};
@@ -193,7 +193,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// A copy of `stack` with build-context digests filled in (ADR-0021).
+    /// A copy of `stack` with build-context digests filled in.
     async fn with_digests(
         &self,
         t: &Target,
@@ -219,7 +219,7 @@ impl Engine {
 
     /// Append the resolver's version token to every secret reference (`ref#version`), so the desired
     /// state (and its hash) changes when a secret is rotated and the workload is redeployed. The
-    /// version is not derived from the value (ADR-0027).
+    /// version is not derived from the value.
     async fn version_secret_refs(
         &self,
         t: &Target,
@@ -299,7 +299,7 @@ impl Engine {
         }
     }
 
-    /// Resolve `secret_ref` environment entries at apply time (ADR-0027). Without a resolver,
+    /// Resolve `secret_ref` environment entries at apply time. Without a resolver,
     /// secret references are left for the provider (which ignores them) and nothing is injected.
     #[must_use]
     pub fn with_secret_resolver(mut self, r: Arc<dyn scale0_provider_sdk::SecretResolver>) -> Self {

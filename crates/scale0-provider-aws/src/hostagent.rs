@@ -2,7 +2,7 @@
 //! The agent that runs on an AWS host: it applies what the provider writes into the S3
 //! channel with the *same Docker provider code* as local mode, answers in `observed/`, and
 //! proves liveness with a heartbeat. Secrets are generated here (by the Docker provider)
-//! and never leave the host (ADR-0023).
+//! and never leave the host.
 
 use crate::channel::{
     Answer, AnswerError, Desired, HostConfig, Intent, Outcome, answer_key, desired_key,

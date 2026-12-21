@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The PRV requirement suite (ENG-01 §8). Every provider runs [`run_all`].
+//! The PRV requirement suite. Every provider runs [`run_all`].
 
 use crate::fault::{FaultMode, FaultPlan};
 use crate::harness::{ProviderHarness, Scenario};

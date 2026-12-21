@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Restore points (ENG-12 §10) over the fake provider.
+//! Restore points over the fake provider.
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
 mod common;
 

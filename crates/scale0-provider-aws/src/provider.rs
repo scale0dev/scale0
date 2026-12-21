@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `AwsProvider` and its `Session` (ENG-03 AWS).
+//! `AwsProvider` and its `Session`.
 
 use crate::common::{PROVIDER_DATA_VERSION, Scope};
 use crate::connect::{Bound, bind};
@@ -30,7 +30,7 @@ pub struct AwsOptions {
     pub fault_hook: Option<crate::gate::FaultHook>,
     /// Test seam: simulated latency added to every SDK call.
     pub latency_us: Arc<std::sync::atomic::AtomicU64>,
-    /// Bucket carrying the host channel (ENG-03 AWS §6).
+    /// Bucket carrying the host channel.
     pub channel_bucket: Option<String>,
     /// Key prefix inside the channel bucket.
     pub channel_prefix: String,
@@ -41,7 +41,7 @@ pub struct AwsOptions {
     /// Directory local build contexts are relative to (managed builds upload them).
     pub context_root: Option<std::path::PathBuf>,
     /// Capabilities the customer granted (`None`: not restricted). A stack that needs one that is
-    /// missing fails the preflight with an actionable message (ENG-03 AWS section 10).
+    /// missing fails the preflight with an actionable message.
     pub capabilities: Option<std::collections::BTreeSet<String>>,
 }
 

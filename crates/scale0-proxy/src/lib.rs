@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `scale0-proxy`: sleep/wake reverse proxy (ENG-04).
+//! `scale0-proxy`: sleep/wake reverse proxy.
 
 pub mod admin;
 pub mod auto;

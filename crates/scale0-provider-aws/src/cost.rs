@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Cost model (ENG-03 AWS §9): us-east-1 on-demand list prices, with every assumption stated.
-//! Prices are a documented fallback table, checked against the AWS Price List in M3 (see
-//! `docs/progress/M3.md`); `price_source` says so.
+//! Cost model: us-east-1 on-demand list prices, with every assumption stated.
+//! Prices are a documented fallback table, checked against the AWS
+//! Price List; `price_source` says so.
 
 use crate::connect::Bound;
 use crate::containers::task_size;
@@ -35,7 +35,7 @@ const IPV4_MICRO_PER_HOUR: u64 = 5_000;
 /// at USD 0.005 per 1000 requests.
 const CHANNEL_MICRO_PER_HOUR: u64 = 1_800;
 
-// Production mode (ENG-12 section 7), micro-USD per hour.
+// Production mode, micro-USD per hour.
 const NAT_MICRO_PER_HOUR: u64 = 45_000;
 const BALANCER_MICRO_PER_HOUR: u64 = 22_500;
 const FARGATE_VCPU_MICRO_PER_HOUR: u64 = 40_480;

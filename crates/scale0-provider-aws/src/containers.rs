@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Workload` (`ManagedContainer`) → one Fargate service in the private subnets, with its task
-//! definition, security group, execution role, log group and secret parameters (ENG-12 §2).
+//! definition, security group, execution role, log group and secret parameters.
 //!
 //! Every object is named from the ownership marker and the resource key, so `observe` and
 //! `delete` need nothing else.

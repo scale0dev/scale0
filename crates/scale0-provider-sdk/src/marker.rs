@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Ownership markers: how every cloud object is tied back to its stack (ENG-01 P7).
+//! Ownership markers: how every cloud object is tied back to its stack.
 
 use crate::ids::{OrgId, ResourceKey, StackId};
 use serde::{Deserialize, Serialize};

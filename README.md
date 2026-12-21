@@ -20,8 +20,9 @@ Pre-alpha, rebuilt from specs. What exists today runs fully offline (no cloud ac
 | `scale0-agent` | Label-derived container lifecycle, health-gated wake, route sync, control channel | built, tested |
 | `scale0-cli` | `scale0 init/plan/up/down/ps/logs/dev`, stable `--json` output | built, e2e on real Docker |
 | `scale0-detach` | Spawn a background process without leaking stdio pipes (Windows) | built |
+| `scale0-provider-aws` | The AWS provider: scale-to-zero hosts (eco) and Fargate + ALB + RDS (prod) in your own account | built, live-tested on AWS |
 
-Planned (see the roadmap in the private repo): `scale0-provider-aws`, `scale0-mcp`.
+The local MCP server for AI agents ships inside `scale0-cli`.
 
 ## Develop
 
@@ -31,5 +32,9 @@ Planned (see the roadmap in the private repo): `scale0-provider-aws`, `scale0-mc
 
 ## License
 
-* `scale0-cli`, `scale0-core`, `scale0-mcp`: **Apache-2.0**
-* `scale0-provider-aws`, `scale0-proxy`, `scale0-agent`: **BSL 1.1** (Source-available; free for personal use, open-source, and small teams up to 10 developers / < \$1M revenue; commercial license required for larger enterprises or hosted PaaS offerings)
+scale0 is **source-available**. The schema, provider contract, conformance kit and CLI are
+**Apache-2.0**; the engine, providers, proxy and agent are **BSL 1.1** (free for personal use and for
+teams of up to 10 developers under US$1M revenue; hosted or resale use needs a commercial licence).
+The exact terms per crate are in [LICENSING.md](./LICENSING.md).
+
+Website: [scale0.dev](https://scale0.dev) · Docs: [docs.scale0.dev](https://docs.scale0.dev)

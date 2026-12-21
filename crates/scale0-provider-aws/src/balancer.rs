@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Ingress` → an internet-facing load balancer, two target groups for blue/green, listeners,
-//! certificates, and the service's attachment to them (ENG-12 §3 and §6).
+//! certificates, and the service's attachment to them.
 
 use crate::common::{
     PROVIDER_DATA_VERSION, Scope, TAG_PART, TAG_SPEC_HASH, ignore_not_found, retry_dependency,

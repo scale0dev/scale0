@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Discovery of what production mode creates (ENG-12 §8), so sweeps and leak reports see every
+//! Discovery of what production mode creates, so sweeps and leak reports see every
 //! billable object even when `apply` died half-way. Objects are selected by their tags.
 
 use crate::common::Scope;

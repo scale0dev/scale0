@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Policy checks the engine applies to every provider answer (ENG-01 §7).
+//! Policy checks the engine applies to every provider answer.
 //!
 //! The engine never trusts a provider: privacy, ownership and echo of the spec hash are verified.
 

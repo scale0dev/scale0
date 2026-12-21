@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! The S3 host channel (ADR-0023): a mailbox between the provider (desktop or control plane)
+//! The S3 host channel: a mailbox between the provider (desktop or control plane)
 //! and the agent on the host. The provider writes `desired/` objects, the agent answers in
 //! `observed/` and proves liveness with `heartbeat.json`. Secrets never travel through it.
 
@@ -33,7 +33,7 @@ pub struct Desired {
     pub marker: OwnershipMarker,
     /// Stable ordering for the agent: dependencies are applied first by the agent itself.
     pub seq: u64,
-    /// Runtime secret environment sealed to the host public key (ADR-0027). Ciphertext only.
+    /// Runtime secret environment sealed to the host public key. Ciphertext only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed: Option<String>,
 }
@@ -87,7 +87,7 @@ pub struct Heartbeat {
     pub env: String,
     #[serde(default)]
     pub host_key: String,
-    /// Base64 X25519 public key the provider seals runtime secrets to (ADR-0027).
+    /// Base64 X25519 public key the provider seals runtime secrets to.
     #[serde(default)]
     pub pubkey: String,
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Sealed boxes for runtime secrets (ADR-0027, amending ADR-0023). The host agent owns an X25519 key
+//! Sealed boxes for runtime secrets. The host agent owns an X25519 key
 //! pair, publishes only the public key in its heartbeat, and keeps the private key on the host. The
 //! provider seals the secret environment of a workload to that key; the S3 mailbox therefore carries
 //! ciphertext only, readable by that one host.

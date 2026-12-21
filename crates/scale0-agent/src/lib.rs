@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `scale0-agent`: host agent (ENG-04).
+//! `scale0-agent`: host agent.
 
 pub mod agent;
 pub mod commands;

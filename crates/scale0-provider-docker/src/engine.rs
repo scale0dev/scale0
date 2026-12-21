@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `BollardBackend`: the real Docker Engine API (ENG-03 §5).
+//! `BollardBackend`: the real Docker Engine API.
 
 use crate::backend::{
     BackendError, ContainerBackend, ContainerSpec, Filter, Health, Labels, NetworkDef, ObjInfo,

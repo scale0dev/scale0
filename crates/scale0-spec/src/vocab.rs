@@ -108,7 +108,7 @@ pub enum QueueBackend {
     Native,
 }
 
-/// How a workload is executed on a provider (ADR-0014).
+/// How a workload is executed on a provider.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
 )]

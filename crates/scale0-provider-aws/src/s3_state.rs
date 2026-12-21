@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! State in S3 with conditional writes (AWS-016, ADR-0015).
+//! State in S3 with conditional writes (AWS-016).
 //!
 //! * State: `<prefix>/state/<id>.json`. Compare-and-swap uses `If-Match: <etag>` (or
 //!   `If-None-Match: *` for the first write); a lost race surfaces as `412`.

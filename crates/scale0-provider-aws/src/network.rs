@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! `Network` → VPC + internet gateway + public route table + two public subnets + host
-//! security group (ENG-03 AWS §5.1). A `multi_zone` (prod) network adds two private subnets,
+//! security group. A `multi_zone` (prod) network adds two private subnets,
 //! one NAT gateway with its elastic IP, the security group the tasks share and the cluster they
-//! run in (ENG-12 §1); eco never pays for any of it.
+//! run in; eco never pays for any of it.
 //!
 //! Every object is found by its scale0 tags, never by a stored id, so an `apply` that
 //! died half-way converges and `delete` also removes orphans.

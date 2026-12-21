@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `MemoryBackend`: a deterministic in-memory container engine with fault injection (ENG-03 §5).
+//! `MemoryBackend`: a deterministic in-memory container engine with fault injection.
 
 use crate::backend::{
     BackendError, ContainerBackend, ContainerSpec, Filter, Health, Labels, NetworkDef, ObjInfo,

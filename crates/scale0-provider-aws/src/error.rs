@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Mapping real AWS SDK errors to the provider contract's [`ErrorKind`] (AWS-003, ENG-03 §4).
+//! Mapping real AWS SDK errors to the provider contract's [`ErrorKind`] (AWS-003).
 //!
 //! Classification works from the service error *code*, never from message text; the only text
 //! parsed is the action name inside an authorization failure, to tell the user what to grant.

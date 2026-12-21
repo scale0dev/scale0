@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! Discovery: every scale0-marked object in the account/region, found by per-service
 //! describes with tag filters (authoritative) and grouped by the resource that owns it
-//! (ENG-03 AWS §7). Types scale0 never creates on purpose (NAT gateways, addresses,
+//!. Types scale0 never creates on purpose (NAT gateways, addresses,
 //! volumes, interfaces, snapshots) are scanned too, because they are the classic leaks.
 
 use crate::common::{Scope, tags_to_map};

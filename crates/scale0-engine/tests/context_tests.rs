@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
-//! ADR-0021: a changed build context changes the desired state.
+//! A changed build context changes the desired state.
 
 mod common;
 

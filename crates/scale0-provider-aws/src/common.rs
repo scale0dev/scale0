@@ -14,7 +14,7 @@ use std::time::Duration;
 pub const TAG_PART: &str = "scale0:part";
 /// Tag holding the spec hash a resource was last fully converged to (the commit point).
 pub const TAG_SPEC_HASH: &str = "scale0:spec_hash";
-/// `provider_data` schema version of this provider (ENG-01 §4).
+/// `provider_data` schema version of this provider.
 pub const PROVIDER_DATA_VERSION: u32 = 1;
 
 /// Which objects belong to which scale0 resource.

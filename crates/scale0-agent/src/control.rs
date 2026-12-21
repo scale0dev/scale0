@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Outbound control channel to the control plane (ADR-0018, RT-010).
+//! Outbound control channel to the control plane (RT-010).
 //!
 //! The agent only ever dials out: `POST /v1/hosts/register`, a long-lived SSE
 //! `GET /v1/hosts/{id}/commands`, and `POST /v1/commands/{id}/result`.

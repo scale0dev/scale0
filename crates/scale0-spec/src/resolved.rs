@@ -32,7 +32,7 @@ pub struct ResolvedStack {
     pub env: BTreeMap<String, EnvEntry>,
     /// Content digests of build contexts, keyed by the context path as written in the config.
     /// Filled by the caller before planning (the engine does it) so that a changed source tree
-    /// changes the desired state (ADR-0021). Absent keys mean "not hashed".
+    /// changes the desired state. Absent keys mean "not hashed".
     #[serde(default)]
     pub build_digests: BTreeMap<String, String>,
 }

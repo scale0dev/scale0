@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Access capabilities (ENG-03 AWS section 10): the customer decides which parts of scale0 their
+//! Access capabilities: the customer decides which parts of scale0 their
 //! access role may do. Each stack needs a set of capabilities; the preflight reports any that the
 //! connection was not granted as a typed, actionable failure instead of a raw `AccessDenied`.
 

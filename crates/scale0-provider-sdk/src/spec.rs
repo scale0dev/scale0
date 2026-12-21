@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Desired resource specs: portable intent, no cloud nouns (ENG-01 P1).
+//! Desired resource specs: portable intent, no cloud nouns.
 
 use crate::ids::{ResourceKey, ResourceKind};
 use scale0_spec::{ComputeModel, GpuTier, MachineSize, QueueBackend, StoreKind, WorkloadKind};
@@ -158,7 +158,7 @@ pub struct HostSpec {
 #[serde(rename_all = "snake_case")]
 pub enum ImageSource {
     /// `digest` is a content hash of the build context (empty when not computed); it makes the
-    /// spec hash change when the sources change (ADR-0021).
+    /// spec hash change when the sources change.
     Build {
         context: String,
         #[serde(default)]

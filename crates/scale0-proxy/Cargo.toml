@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "BUSL-1.1"
-description = "scale0 sleep/wake reverse proxy (ENG-04)"
+description = "scale0 sleep/wake reverse proxy"
 
 [dependencies]
 arc-swap = "1.9.5"

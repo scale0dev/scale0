@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `scale0`: the command line over the engine (ENG-05).
+//! `scale0`: the command line over the engine.
 
 mod cli;
 mod commands;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Structured engine events (ENG-02 §4) and generated-secret hand-off.
+//! Structured engine events and generated-secret hand-off.
 
 use scale0_provider_sdk::{GeneratedSecret, ResourceKey, StackId};
 use std::sync::{Mutex, PoisonError};

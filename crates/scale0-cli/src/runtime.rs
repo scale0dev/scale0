@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The local runtime: one detached process running agent + proxy + admin + reaper + route sync
-//! for a project (ENG-05 §1, ENG-04). It is started by `up` and stopped by `down`.
+//! for a project. It is started by `up` and stopped by `down`.
 
 use crate::output::CliError;
 use crate::project::{LOCAL_ORG, Project, write_atomic};

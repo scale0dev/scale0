@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Deterministic object names and the label schema (ENG-03 §3, DOK-003/004).
+//! Deterministic object names and the label schema (DOK-003/004).
 
 use crate::backend::Labels;
 use scale0_provider_sdk::{

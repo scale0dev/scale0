@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Tag sweep and leak report (ENG-03 AWS §7): removes everything scale0-owned that a filter
+//! Tag sweep and leak report: removes everything scale0-owned that a filter
 //! selects, children first, and reports what survived.
 
 use crate::provider::AwsSession;

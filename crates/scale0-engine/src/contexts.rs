@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Content digests of build contexts (ADR-0021). Cloud-agnostic: it only reads the local tree.
+//! Content digests of build contexts. Cloud-agnostic: it only reads the local tree.
 
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;

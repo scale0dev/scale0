@@ -71,7 +71,7 @@ async fn run() -> Result<(), String> {
             sole_service_suffixes: &[
                 ".compute.amazonaws.com",
                 ".compute-1.amazonaws.com",
-                // Names scale0 gives apps (ENG-06 section 15).
+                // Names scale0 gives apps.
                 ".scale0.app",
             ],
             ..ProxyConfig::default()

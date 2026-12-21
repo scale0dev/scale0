@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Ownership tags, deterministic names and client tokens (ENG-03 §2).
+//! Ownership tags, deterministic names and client tokens.
 
 use scale0_provider_sdk::{MANAGED_BY, MarkerBase, OrgId, OwnershipMarker, ResourceKey, StackId};
 use sha2::{Digest, Sha256};

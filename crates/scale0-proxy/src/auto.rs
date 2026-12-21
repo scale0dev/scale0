@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 //! Certificates for the names a host is reached under, without being told what they are
-//! (ENG-06 DOM-004). A name is noted when the proxy serves it through a suffix rule; before
+//!. A name is noted when the proxy serves it through a suffix rule; before
 //! the CA is asked, the name has to lead back to this proxy, so a forged `Host` header cannot
 //! spend the CA's rate limits.
 

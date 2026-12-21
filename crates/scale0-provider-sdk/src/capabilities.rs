@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Provider capability declaration (ENG-01 §5) and the plan-time support check.
+//! Provider capability declaration and the plan-time support check.
 
 use crate::ids::ResourceKind;
 use crate::spec::{ResourceSpec, StorePlacement};
@@ -42,7 +42,7 @@ pub enum ScaleToZero {
     Native,
 }
 
-/// Honest wake-up latency classes (ADR-0014). Measured values are published per provider.
+/// Honest wake-up latency classes. Measured values are published per provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColdStartClass {

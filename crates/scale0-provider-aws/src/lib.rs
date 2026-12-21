@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `scale0-provider-aws`: the AWS provider (eco host topology). See `docs/engineering/03-aws-provider.md`.
+//! `scale0-provider-aws`: the AWS provider (eco host topology).
 
 pub mod archive;
 pub mod balancer;

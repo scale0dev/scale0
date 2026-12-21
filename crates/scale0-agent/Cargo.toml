@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license = "BUSL-1.1"
-description = "scale0 host agent: container lifecycle, health gating and the control channel (ENG-04)"
+description = "scale0 host agent: container lifecycle, health gating and the control channel"
 
 [dependencies]
 async-trait = { workspace = true }

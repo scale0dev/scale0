@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! State model and the pluggable persistence port (ENG-02 §2, ADR-0015).
+//! State model and the pluggable persistence port.
 
 use crate::error::StateError;
 use async_trait::async_trait;

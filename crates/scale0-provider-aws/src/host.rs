@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! `Host` → one EC2 instance running the scale0 host agent (ENG-03 AWS §6).
+//! `Host` → one EC2 instance running the scale0 host agent.
 
 use crate::channel::{Channel, HostConfig, artifact_key, host_id};
 use crate::common::{

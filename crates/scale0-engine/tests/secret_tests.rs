@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 #![allow(clippy::panic, clippy::unwrap_used, clippy::expect_used)]
-//! ADR-0027: runtime secret references are versioned into the desired state, resolved at apply
+//! Runtime secret references are versioned into the desired state, resolved at apply
 //! time, and never persisted.
 mod common;
 

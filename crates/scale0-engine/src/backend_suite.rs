@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! The shared conformance suite for [`StateBackend`] implementations (ADR-0015, ENG-02).
+//! The shared conformance suite for [`StateBackend`] implementations.
 //!
 //! Every backend (memory, local file, S3, Postgres) must pass [`run`]. The suite reports the first
 //! violated rule as an `Err` so it can be called from tests of any crate without `assert!`.

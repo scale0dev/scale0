@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BUSL-1.1
-//! Loopback admin API (agent -> proxy), protocol v1 (ENG-04 §1).
+//! Loopback admin API (agent -> proxy), protocol v1.
 //!
 //! `PUT /v1/routes` replaces the table (generation-checked); `GET /v1/services` reports state.
 
