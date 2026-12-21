@@ -7,7 +7,8 @@ out=target/pebble
 if [ -x "$out/pebble" ] && [ -f "$out/cert.pem" ]; then exit 0; fi
 mkdir -p "$out"
 api=$(curl -fsSL https://api.github.com/repos/letsencrypt/pebble/releases/latest)
-tag=$(printf "%s" "$api" | grep -m1 '"tag_name"' | cut -d'"' -f4)
+# A here-string, not a pipe: `grep -m1` closing early would fail `printf` under pipefail.
+tag=$(grep -m1 '"tag_name"' <<<"$api" | cut -d'"' -f4)
 echo "fetching pebble $tag"
 tmp=$(mktemp)
 curl -fsSL "https://github.com/letsencrypt/pebble/releases/download/$tag/pebble-linux-amd64.tar.gz" -o "$tmp"
