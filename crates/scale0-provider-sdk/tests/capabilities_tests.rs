@@ -47,6 +47,7 @@ fn store(on_host: bool, branching: bool) -> StoreSpec {
         version: None,
         storage_mb: None,
         size: MachineSize::Small,
+        extensions: Vec::new(),
         branching,
         shared: false,
         queue_backend: None,

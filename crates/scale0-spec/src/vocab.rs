@@ -171,3 +171,23 @@ pub enum Trigger {
     Auto,
     Manual,
 }
+
+/// Postgres extensions that ship with the server image (contrib) and are safe to enable for a
+/// tenant. Anything else is refused with the reason that it is not vetted.
+pub const POSTGRES_EXTENSIONS: [&str; 12] = [
+    "btree_gin",
+    "btree_gist",
+    "citext",
+    "fuzzystrmatch",
+    "hstore",
+    "intarray",
+    "ltree",
+    "pg_trgm",
+    "pgcrypto",
+    "tablefunc",
+    "unaccent",
+    "uuid-ossp",
+];
+
+/// Postgres major versions offered.
+pub const POSTGRES_MAJORS: [&str; 3] = ["16", "17", "18"];

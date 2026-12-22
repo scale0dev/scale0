@@ -61,6 +61,7 @@ pub fn store(name: &str, kind: StoreKind, placement: StorePlacement) -> StoreSpe
         version: None,
         storage_mb: Some(1024),
         size: MachineSize::Small,
+        extensions: Vec::new(),
         branching: false,
         shared: false,
         queue_backend: None,

@@ -342,6 +342,38 @@ fn validate_store(
             "expected a size like `20GB`",
         );
     }
+    if !svc.extensions.is_empty() && store != StoreKind::Postgres {
+        c.add(
+            format!("{path}.extensions"),
+            IssueCode::Conflict,
+            "only valid for postgres",
+        );
+    }
+    for (i, ext) in svc.extensions.iter().enumerate() {
+        if !crate::vocab::POSTGRES_EXTENSIONS.contains(&ext.as_str()) {
+            c.add(
+                format!("{path}.extensions[{i}]"),
+                IssueCode::InvalidFormat,
+                format!(
+                    "`{ext}` is not in the vetted set ({})",
+                    crate::vocab::POSTGRES_EXTENSIONS.join(", ")
+                ),
+            );
+        }
+    }
+    if store == StoreKind::Postgres
+        && let Some(v) = &svc.version
+        && !crate::vocab::POSTGRES_MAJORS.contains(&v.as_str())
+    {
+        c.add(
+            format!("{path}.version"),
+            IssueCode::OutOfRange,
+            format!(
+                "postgres major versions offered: {}",
+                crate::vocab::POSTGRES_MAJORS.join(", ")
+            ),
+        );
+    }
     if svc.branching && store != StoreKind::Postgres {
         c.add(
             format!("{path}.branching"),
@@ -416,6 +448,7 @@ fn validate_workload(path: &str, svc: &ServiceConfig, kind: ServiceKind, c: &mut
         ("version", svc.version.is_some()),
         ("storage", svc.storage.is_some()),
         ("branching", svc.branching),
+        ("extensions", !svc.extensions.is_empty()),
         ("shared", svc.shared),
         ("enabled", svc.enabled.is_some()),
         ("provider", svc.provider.is_some()),

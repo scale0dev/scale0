@@ -206,6 +206,7 @@ pub fn expand(
                 version: s.version.clone(),
                 storage_mb: s.storage_mb,
                 size: s.size,
+                extensions: s.extensions.clone(),
                 branching: s.branching,
                 shared: s.shared,
                 queue_backend: s.queue_backend,

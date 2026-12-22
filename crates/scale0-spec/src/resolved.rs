@@ -98,6 +98,9 @@ pub struct Store {
     pub version: Option<String>,
     pub storage_mb: Option<u64>,
     pub size: MachineSize,
+    /// Postgres extensions to enable (vetted names, sorted, no duplicates).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
     pub branching: bool,
     pub shared: bool,
     pub queue_backend: Option<QueueBackend>,
@@ -153,6 +156,12 @@ impl StackConfig {
                         version: svc.version.clone(),
                         storage_mb: svc.storage.as_deref().and_then(parse_size_mb),
                         size: svc.size.unwrap_or_default(),
+                        extensions: {
+                            let mut e = svc.extensions.clone();
+                            e.sort();
+                            e.dedup();
+                            e
+                        },
                         branching: svc.branching,
                         shared: svc.shared,
                         queue_backend: svc.provider,

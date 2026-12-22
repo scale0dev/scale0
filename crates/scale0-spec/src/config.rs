@@ -131,6 +131,10 @@ pub struct ServiceConfig {
     /// Store: storage size, e.g. `20GB`.
     #[serde(default)]
     pub storage: Option<String>,
+    /// Postgres: extensions to enable at creation, from the vetted set
+    /// ([`crate::vocab::POSTGRES_EXTENSIONS`]).
+    #[serde(default)]
+    pub extensions: Vec<String>,
     /// Postgres: copy-on-write branching for previews.
     #[serde(default)]
     pub branching: bool,

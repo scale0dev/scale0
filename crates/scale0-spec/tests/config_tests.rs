@@ -544,3 +544,39 @@ fn json_schema_matches_committed_snapshot() {
             .is_some_and(|p| p.get("services").is_some())
     );
 }
+
+#[test]
+fn flt023_unknown_extension_is_refused() {
+    assert_issue(
+        &minimal("[services.postgres]\nextensions = [\"pg_trgm\", \"evil_ext\"]\n"),
+        "services.postgres.extensions[1]",
+        IssueCode::InvalidFormat,
+    );
+    assert_issue(
+        &minimal("[services.redis]\nextensions = [\"pg_trgm\"]\n"),
+        "services.redis.extensions",
+        IssueCode::Conflict,
+    );
+    assert_issue(
+        &minimal("[services.postgres]\nversion = \"9\"\n"),
+        "services.postgres.version",
+        IssueCode::OutOfRange,
+    );
+    // The reason names the vetted set.
+    match parse_config(&minimal("[services.postgres]\nextensions = [\"x\"]\n")) {
+        Err(SpecError::Invalid(v)) => assert!(v[0].message.contains("pg_trgm")),
+        other => panic!("expected refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn flt023_vetted_extensions_resolve_sorted_and_unique() {
+    let cfg = parse_config(&minimal(
+        "[services.postgres]\nversion = \"17\"\nextensions = [\"unaccent\", \"citext\", \"citext\"]\n",
+    ))
+    .unwrap();
+    let r = cfg.resolve(DEFAULT_ENV).unwrap();
+    let pg = &r.stores["postgres"];
+    assert_eq!(pg.extensions, ["citext", "unaccent"]);
+    assert_eq!(pg.version.as_deref(), Some("17"));
+}

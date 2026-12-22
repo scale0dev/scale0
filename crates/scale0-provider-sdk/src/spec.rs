@@ -227,6 +227,9 @@ pub struct StoreSpec {
     pub version: Option<String>,
     pub storage_mb: Option<u64>,
     pub size: MachineSize,
+    /// Postgres extensions to enable (vetted by the spec).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extensions: Vec<String>,
     pub branching: bool,
     pub shared: bool,
     pub queue_backend: Option<QueueBackend>,

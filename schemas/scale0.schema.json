@@ -266,6 +266,14 @@
           "description": "Service-level environment variables.",
           "type": "object"
         },
+        "extensions": {
+          "default": [],
+          "description": "Postgres: extensions to enable at creation, from the vetted set\n([`crate::vocab::POSTGRES_EXTENSIONS`]).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "gpu": {
           "anyOf": [
             {
