@@ -40,6 +40,8 @@ pub struct Service {
     state: Mutex<State>,
     last_activity: Mutex<Instant>,
     streams: AtomicUsize,
+    /// Streams opened since the proxy started.
+    requests: AtomicU64,
     idle_timeout_secs: AtomicU64,
     min_replicas: AtomicU32,
     waker: Arc<dyn Waker>,
@@ -57,6 +59,7 @@ impl Service {
             state: Mutex::new(State::Sleeping),
             last_activity: Mutex::new(Instant::now()),
             streams: AtomicUsize::new(0),
+            requests: AtomicU64::new(0),
             idle_timeout_secs: AtomicU64::new(0),
             min_replicas: AtomicU32::new(0),
             waker,
@@ -96,6 +99,12 @@ impl Service {
         self.streams.load(Ordering::Relaxed)
     }
 
+    /// Requests (streams) the service has received since the proxy started.
+    #[must_use]
+    pub fn requests(&self) -> u64 {
+        self.requests.load(Ordering::Relaxed)
+    }
+
     /// The upstream when awake.
     #[must_use]
     pub fn awake_upstream(&self) -> Option<SocketAddr> {
@@ -132,6 +141,7 @@ impl Service {
     #[must_use]
     pub fn open_stream(self: &Arc<Self>) -> StreamGuard {
         self.streams.fetch_add(1, Ordering::Relaxed);
+        self.requests.fetch_add(1, Ordering::Relaxed);
         self.touch();
         StreamGuard {
             service: Arc::clone(self),

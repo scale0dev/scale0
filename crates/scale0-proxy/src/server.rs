@@ -57,6 +57,8 @@ pub struct ServiceStatus {
     pub name: String,
     pub state: ServiceState,
     pub active_streams: usize,
+    /// Requests received since the proxy started.
+    pub requests: u64,
 }
 
 struct Inner {
@@ -181,6 +183,7 @@ impl Proxy {
                 name: s.name().to_string(),
                 state: s.state(),
                 active_streams: s.active_streams(),
+                requests: s.requests(),
             })
             .collect()
     }

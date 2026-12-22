@@ -357,3 +357,21 @@ async fn rt020_a_paused_name_answers_with_a_page_and_wakes_nothing() {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn rt021_requests_are_counted_per_service() {
+    let h = Harness::new(ProxyConfig::default()).await;
+    for _ in 0..3 {
+        let (status, ..) = h
+            .request("GET", "web.localhost", "/echo", &[], vec![])
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let web = h
+        .proxy
+        .services()
+        .into_iter()
+        .find(|s| s.name == "web")
+        .map(|s| s.requests);
+    assert_eq!(web, Some(3));
+}
