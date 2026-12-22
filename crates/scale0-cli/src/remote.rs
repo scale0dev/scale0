@@ -656,6 +656,50 @@ pub async fn db_connect(reference: &str, store: &str, port: u16) -> Result<Succe
 }
 
 /// The last lines of one service of a hosted stack.
+/// What each running service and database of a hosted stack uses now.
+///
+/// # Errors
+/// The session, the stack reference or the request failed.
+pub async fn metrics(reference: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let v = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/metrics"),
+            None,
+        )
+        .await?;
+    let mut human = String::new();
+    for m in v.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let n = |k: &str| m[k].as_i64().unwrap_or(0);
+        let _ = write!(
+            human,
+            "{:<16} {:<9} cpu {:>4}m  memory {}/{} MiB  restarts {}",
+            m["name"].as_str().unwrap_or("?"),
+            m["kind"].as_str().unwrap_or("?"),
+            n("cpu_millis"),
+            n("memory_mib"),
+            n("memory_limit_mib"),
+            n("restarts"),
+        );
+        match (m["connections"].as_i64(), m["max_connections"].as_i64()) {
+            (Some(c), Some(max)) => {
+                let _ = write!(human, "  connections {c}/{max}");
+            }
+            _ => {
+                let _ = write!(human, "  requests {}", n("requests"));
+            }
+        }
+        human.push('\n');
+    }
+    if human.is_empty() {
+        human =
+            format!("{name}: nothing is running to measure (sleeping services have no reading).");
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}
+
 pub async fn logs(reference: &str, service: Option<&str>, lines: u32) -> Result<Success, CliError> {
     let s = Session::open().await?;
     let (id, name) = resolve(&s, reference).await?;

@@ -160,6 +160,8 @@ pub enum RemoteAction {
         #[arg(long, default_value_t = 100)]
         lines: u32,
     },
+    /// Show what each service and database of a hosted stack uses now.
+    Metrics { stack: String },
     /// List the restore points of a hosted stack's databases.
     Backups { stack: String },
     /// Replace a database's data with a restore point (it is unavailable meanwhile).
