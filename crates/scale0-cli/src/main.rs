@@ -3,6 +3,7 @@
 
 mod cli;
 mod commands;
+mod db_connect;
 mod mcp;
 mod mcp_http;
 mod output;
@@ -12,7 +13,7 @@ mod runtime;
 mod wiring;
 
 use clap::Parser;
-use cli::{Cli, Command, RemoteAction};
+use cli::{Cli, Command, DbAction, RemoteAction};
 use output::{CliError, Success, emit};
 use std::process::ExitCode;
 
@@ -30,6 +31,7 @@ fn command_name(c: &Command) -> &'static str {
         Command::Mcp { .. } => "mcp",
         Command::Remote { .. } => "remote",
         Command::Runtime { .. } => "runtime",
+        Command::Db { .. } => "db",
     }
 }
 
@@ -69,6 +71,11 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
                 store,
                 confirm,
             } => remote::restore(&stack, &store, &point, confirm.as_deref(), g.quiet).await,
+        },
+        Command::Db { action } => match action {
+            DbAction::Connect { stack, store, port } => {
+                remote::db_connect(&stack, &store, port).await
+            }
         },
         Command::Runtime { project, env } => {
             let p = project::Project::at(&project);

@@ -594,3 +594,63 @@ pub async fn ps() -> Result<Success, CliError> {
         human.trim_end().to_string(),
     ))
 }
+
+/// Open a local port that reaches a hosted database through the host's proxy.
+pub async fn db_connect(reference: &str, store: &str, port: u16) -> Result<Success, CliError> {
+    let session = std::sync::Arc::new(Session::open().await?);
+    let (id, name) = resolve(&session, reference).await?;
+    let path = format!("/v1/stacks/{id}/databases/{store}/tunnel");
+    let grants: crate::db_connect::GrantSource = {
+        let session = session.clone();
+        std::sync::Arc::new(move || {
+            let (session, path) = (session.clone(), path.clone());
+            Box::pin(async move {
+                let v = session.call(reqwest::Method::POST, &path, None).await?;
+                let text = |k: &str| {
+                    v.get(k)
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                        .ok_or_else(|| CliError::internal(format!("the grant has no {k}")))
+                };
+                Ok(crate::db_connect::Grant {
+                    url: text("url")?,
+                    token: text("token")?,
+                    secure: v.get("secure").and_then(Value::as_bool).unwrap_or(false),
+                    lifetime: Duration::from_secs(
+                        v.get("expires_in").and_then(Value::as_u64).unwrap_or(60),
+                    ),
+                })
+            })
+        })
+    };
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| CliError::io("open the local port", &e))?;
+    let local = listener
+        .local_addr()
+        .map_err(|e| CliError::io("read the local port", &e))?;
+    let stop = tokio_util::sync::CancellationToken::new();
+    let on_signal = stop.clone();
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        on_signal.cancel();
+    });
+    eprintln!(
+        "Tunnel to {store} of {name} is open on 127.0.0.1:{}.\nConnect with: psql \"host=127.0.0.1 port={} dbname=app user=app\"\nPress Ctrl-C to close it.",
+        local.port(),
+        local.port()
+    );
+    crate::db_connect::serve(
+        listener,
+        crate::db_connect::Options {
+            grants,
+            require_secure: true,
+        },
+        stop,
+    )
+    .await?;
+    Ok(Success::new(
+        json!({ "closed": true, "port": local.port() }),
+        "Tunnel closed.",
+    ))
+}

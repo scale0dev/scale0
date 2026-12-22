@@ -102,6 +102,11 @@ pub enum Command {
         #[command(subcommand)]
         action: RemoteAction,
     },
+    /// Reach a hosted database from this computer.
+    Db {
+        #[command(subcommand)]
+        action: DbAction,
+    },
     /// The long-running agent + proxy process (started by `up`).
     #[command(hide = true)]
     Runtime {
@@ -109,6 +114,23 @@ pub enum Command {
         project: PathBuf,
         #[arg(long)]
         env: String,
+    },
+}
+
+/// Access to a hosted database.
+#[derive(Debug, Subcommand)]
+pub enum DbAction {
+    /// Open a local port that reaches the database through an authorized tunnel. Press Ctrl-C to
+    /// close it. An administrator has to turn the access on first.
+    Connect {
+        /// `<project>/<env>` or the stack's id.
+        stack: String,
+        /// The database's service name.
+        #[arg(long, default_value = "postgres")]
+        store: String,
+        /// The local port (0 picks a free one).
+        #[arg(long, default_value_t = 0)]
+        port: u16,
     },
 }
 
