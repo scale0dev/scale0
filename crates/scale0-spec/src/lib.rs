@@ -4,6 +4,7 @@
 //! This crate is cloud-agnostic and performs no I/O.
 
 pub mod config;
+pub mod cron;
 pub mod error;
 pub mod parse;
 pub mod resolved;

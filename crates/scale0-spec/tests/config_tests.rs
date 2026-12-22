@@ -580,3 +580,25 @@ fn flt023_vetted_extensions_resolve_sorted_and_unique() {
     assert_eq!(pg.extensions, ["citext", "unaccent"]);
     assert_eq!(pg.version.as_deref(), Some("17"));
 }
+
+#[test]
+fn flt037_worker_without_a_port_is_valid() {
+    let cfg = parse_config(&minimal(
+        "[services.queue-worker]\nkind = \"worker\"\nimage = \"x\"\n\n[services.nightly]\nkind = \"cron\"\nimage = \"x\"\ncommand = [\"run\"]\nschedule = \"*/5 * * * mon-fri\"\n",
+    ))
+    .unwrap();
+    let r = cfg.resolve(DEFAULT_ENV).unwrap();
+    assert_eq!(r.workloads["queue-worker"].port, None);
+    assert_eq!(
+        r.workloads["nightly"].schedule.as_deref(),
+        Some("*/5 * * * mon-fri")
+    );
+    // A schedule the host could not run is refused up front.
+    assert_issue(
+        &minimal(
+            "[services.c]\nkind = \"cron\"\nimage = \"x\"\ncommand = [\"a\"]\nschedule = \"61 * * * *\"\n",
+        ),
+        "services.c.schedule",
+        IssueCode::InvalidFormat,
+    );
+}

@@ -3,7 +3,7 @@
 
 use crate::config::{EnvEntry, ServiceConfig, StackConfig};
 use crate::error::{Issue, IssueCode};
-use crate::parse::{is_cron, is_hostname, is_slug, parse_duration_secs, parse_size_mb};
+use crate::parse::{is_hostname, is_slug, parse_duration_secs, parse_size_mb};
 use crate::vocab::{ServiceKind, StoreKind};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -621,7 +621,7 @@ fn validate_workload(path: &str, svc: &ServiceConfig, kind: ServiceKind, c: &mut
                 IssueCode::Missing,
                 "cron jobs require a `schedule`",
             ),
-            Some(s) if !is_cron(s) => {
+            Some(s) if crate::cron::Schedule::parse(s).is_err() => {
                 c.add(
                     format!("{path}.schedule"),
                     IssueCode::InvalidFormat,
