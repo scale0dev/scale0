@@ -376,6 +376,19 @@ fn validate_store(
             ),
         );
     }
+    if store == StoreKind::Redis
+        && let Some(v) = &svc.version
+        && !crate::vocab::REDIS_MAJORS.contains(&v.as_str())
+    {
+        c.add(
+            format!("{path}.version"),
+            IssueCode::OutOfRange,
+            format!(
+                "redis major versions offered: {}",
+                crate::vocab::REDIS_MAJORS.join(", ")
+            ),
+        );
+    }
     if svc.branching && store != StoreKind::Postgres {
         c.add(
             format!("{path}.branching"),

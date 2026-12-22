@@ -633,3 +633,13 @@ fn flt039_a_release_command_is_a_non_empty_command_for_a_service() {
         IssueCode::Conflict,
     );
 }
+
+#[test]
+fn flt024_redis_versions_are_the_ones_offered() {
+    assert!(parse_config(&minimal("[services.redis]\nversion = \"8\"\n")).is_ok());
+    assert_issue(
+        &minimal("[services.redis]\nversion = \"5\"\n"),
+        "services.redis.version",
+        IssueCode::OutOfRange,
+    );
+}

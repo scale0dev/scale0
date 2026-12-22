@@ -191,3 +191,6 @@ pub const POSTGRES_EXTENSIONS: [&str; 12] = [
 
 /// Postgres major versions offered.
 pub const POSTGRES_MAJORS: [&str; 3] = ["16", "17", "18"];
+
+/// Redis major versions offered.
+pub const REDIS_MAJORS: [&str; 2] = ["7", "8"];
