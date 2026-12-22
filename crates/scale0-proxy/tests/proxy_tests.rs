@@ -319,3 +319,41 @@ async fn an_unknown_host_reaches_the_sole_service_only_under_a_configured_suffix
     let (status, ..) = h.request("GET", name, "/echo", &[], vec![]).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn rt020_a_paused_name_answers_with_a_page_and_wakes_nothing() {
+    let h = Harness::new(ProxyConfig::default()).await;
+    h.proxy.set_parked([
+        "Paused.Example.Test".to_string(),
+        "web.localhost".to_string(),
+    ]);
+    let (status, headers, body) = h
+        .request("GET", "paused.example.test", "/anything", &[], vec![])
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(body.contains("This app is paused"), "{body}");
+    assert!(
+        headers
+            .iter()
+            .any(|(k, v)| k.as_str() == "cache-control" && v == "no-store")
+    );
+    // A name with a route is served by the route even when it is also listed.
+    let (status, ..) = h
+        .request("GET", "web.localhost", "/echo", &[], vec![])
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // A name nobody knows is still a plain 404.
+    let (status, _, body) = h
+        .request("GET", "other.example.test", "/", &[], vec![])
+        .await;
+    assert_eq!(
+        (status, body.as_str()),
+        (StatusCode::NOT_FOUND, "unknown host")
+    );
+    // Lifting the pause removes the page.
+    h.proxy.set_parked(Vec::new());
+    let (status, ..) = h
+        .request("GET", "paused.example.test", "/", &[], vec![])
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

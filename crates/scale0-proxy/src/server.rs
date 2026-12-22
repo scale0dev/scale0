@@ -68,6 +68,9 @@ struct Inner {
     tunnels: crate::dbtunnel::Tunnels,
     /// Hosts served through a suffix rule, for certificate issuance.
     named: Mutex<BTreeSet<String>>,
+    /// Names that belong to something that is not running and is not coming back by itself
+    /// (a paused account): they answer with a page that says so, not with "unknown host".
+    parked: arc_swap::ArcSwap<BTreeSet<String>>,
 }
 
 /// A bound on what forged `Host` headers can make the proxy remember.
@@ -94,6 +97,7 @@ impl Proxy {
                 db: crate::dbroute::DbRoutes::new(),
                 tunnels: crate::dbtunnel::Tunnels::new(),
                 named: Mutex::default(),
+                parked: arc_swap::ArcSwap::from_pointee(BTreeSet::new()),
             }),
         }
     }
@@ -104,6 +108,13 @@ impl Proxy {
     /// [`StaleGeneration`] when the table is older than the live one.
     pub fn set_routes(&self, set: &RouteSet) -> Result<(), StaleGeneration> {
         self.inner.routes.swap(set)
+    }
+
+    /// The names that answer with the paused page. Replaces the previous set; a name that also
+    /// has a route is served by the route.
+    pub fn set_parked(&self, hosts: impl IntoIterator<Item = String>) {
+        let set: BTreeSet<String> = hosts.into_iter().map(|h| h.to_ascii_lowercase()).collect();
+        self.inner.parked.store(Arc::new(set));
     }
 
     /// The live routing table.
@@ -142,6 +153,8 @@ impl Proxy {
             .clone();
         if self.inner.config.certify_routed {
             names.extend(self.inner.routes.load().host_names().map(String::from));
+            // A paused name still needs a certificate, or the page could not be read.
+            names.extend(self.inner.parked.load().iter().cloned());
         }
         names.into_iter().collect()
     }
@@ -536,6 +549,12 @@ impl Proxy {
             })
         };
         let Some(service) = service else {
+            if host
+                .as_deref()
+                .is_some_and(|h| self.inner.parked.load().contains(&h.to_ascii_lowercase()))
+            {
+                return paused_page();
+            }
             return text(StatusCode::NOT_FOUND, "unknown host");
         };
         service.touch();
@@ -683,6 +702,21 @@ fn finish(resp: Response<Incoming>, guard: crate::service::StreamGuard) -> Respo
     let (mut parts, body) = resp.into_parts();
     strip_hop_by_hop(&mut parts.headers);
     Response::from_parts(parts, Guarded::new(body, guard).boxed())
+}
+
+/// What a visitor of a paused app sees. Not cached; search engines are told to come back later.
+fn paused_page() -> Response<ProxyBody> {
+    const PAGE: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>This app is paused</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#222}h1{font-size:1.4rem}p{line-height:1.5;color:#555}</style></head><body><h1>This app is paused</h1><p>Its owner's account is paused, so the app is not running right now. If this is your app, open your dashboard to see why and how to bring it back.</p></body></html>";
+    let mut r = Response::new(full(PAGE));
+    *r.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+    let headers = r.headers_mut();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/html; charset=utf-8"),
+    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::RETRY_AFTER, HeaderValue::from_static("3600"));
+    r
 }
 
 fn text(status: StatusCode, body: impl Into<Bytes>) -> Response<ProxyBody> {
