@@ -184,6 +184,10 @@ pub struct WorkloadSpec {
     pub compute_model: ComputeModel,
     pub image: ImageSource,
     pub command: Option<Vec<String>>,
+    /// Run to completion with this workload's image and environment before a new version
+    /// replaces the running one; a failure stops the deploy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release_command: Option<Vec<String>>,
     pub port: Option<u16>,
     pub exposure: Exposure,
     pub healthcheck: Option<String>,

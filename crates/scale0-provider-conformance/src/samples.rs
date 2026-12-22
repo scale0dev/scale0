@@ -83,6 +83,7 @@ pub fn workload(name: &str, model: ComputeModel) -> WorkloadSpec {
             reference: "example/app:1".into(),
         },
         command: None,
+        release_command: None,
         port: Some(8080),
         exposure: Exposure::Private,
         healthcheck: Some("/health".into()),

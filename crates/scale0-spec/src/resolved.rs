@@ -73,6 +73,9 @@ pub struct Workload {
     pub build: Option<String>,
     pub image: Option<String>,
     pub command: Option<Vec<String>>,
+    /// Run to completion before a new version replaces the running one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Vec<String>>,
     pub port: Option<u16>,
     pub public: bool,
     pub domains: Vec<String>,
@@ -213,6 +216,7 @@ impl StackConfig {
                     build: svc.build.clone(),
                     image: svc.image.clone(),
                     command: svc.command.clone(),
+                    release: svc.release.clone(),
                     port: svc.port,
                     public: svc.public.unwrap_or(false),
                     domains: svc.domains.clone(),

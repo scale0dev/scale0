@@ -83,6 +83,11 @@ pub struct ServiceConfig {
     /// Command override.
     #[serde(default)]
     pub command: Option<Vec<String>>,
+    /// A command to run to completion, with this service's image and environment, before a new
+    /// version replaces the running one (migrations). If it fails the deploy stops and the
+    /// running version stays. It must be safe to run more than once.
+    #[serde(default)]
+    pub release: Option<Vec<String>>,
     /// Listening port.
     #[serde(default)]
     pub port: Option<u16>,

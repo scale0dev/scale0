@@ -317,6 +317,7 @@ pub fn expand(
                 compute_model: model,
                 image,
                 command: w.command.clone(),
+                release_command: w.release.clone(),
                 port: w.port,
                 // Public traffic enters through an Ingress, never straight to a workload.
                 exposure: Exposure::Private,

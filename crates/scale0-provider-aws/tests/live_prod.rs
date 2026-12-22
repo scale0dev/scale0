@@ -40,6 +40,7 @@ fn workload(name: &str, image: &str, port: Option<u16>) -> WorkloadSpec {
             reference: image.into(),
         },
         command: None,
+        release_command: None,
         port,
         exposure: Exposure::Private,
         healthcheck: port.map(|_| "/".to_string()),

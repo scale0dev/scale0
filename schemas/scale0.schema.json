@@ -363,6 +363,17 @@
             "null"
           ]
         },
+        "release": {
+          "default": null,
+          "description": "A command to run to completion, with this service's image and environment, before a new\nversion replaces the running one (migrations). If it fails the deploy stops and the\nrunning version stays. It must be safe to run more than once.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "scaling": {
           "anyOf": [
             {

@@ -602,3 +602,34 @@ fn flt037_worker_without_a_port_is_valid() {
         IssueCode::InvalidFormat,
     );
 }
+
+#[test]
+fn flt039_a_release_command_is_a_non_empty_command_for_a_service() {
+    let cfg = parse_config(&minimal(
+        "[services.api]\nimage = \"x\"\nrelease = [\"python\", \"manage.py\", \"migrate\"]\n",
+    ))
+    .unwrap();
+    let r = cfg.resolve(DEFAULT_ENV).unwrap();
+    assert_eq!(
+        r.workloads["api"].release.as_deref(),
+        Some(&["python".to_string(), "manage.py".into(), "migrate".into()][..])
+    );
+    assert_issue(
+        &minimal("[services.api]\nimage = \"x\"\nrelease = []\n"),
+        "services.api.release",
+        IssueCode::InvalidFormat,
+    );
+    assert_issue(
+        &minimal(
+            "[services.c]\nkind = \"cron\"\nimage = \"x\"\ncommand = [\"a\"]\nschedule = \"* * * * *\"\nrelease = [\"a\"]\n",
+        ),
+        "services.c.release",
+        IssueCode::Conflict,
+    );
+    // A database has no release command.
+    assert_issue(
+        &minimal("[services.postgres]\nrelease = [\"a\"]\n"),
+        "services.postgres.release",
+        IssueCode::Conflict,
+    );
+}

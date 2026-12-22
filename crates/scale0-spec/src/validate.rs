@@ -236,10 +236,11 @@ fn has_url_credentials(value: &str) -> bool {
     }
 }
 
-const WORKLOAD_ONLY: [&str; 12] = [
+const WORKLOAD_ONLY: [&str; 13] = [
     "build",
     "image",
     "command",
+    "release",
     "port",
     "domains",
     "healthcheck",
@@ -256,6 +257,7 @@ fn workload_only_fields(svc: &ServiceConfig) -> Vec<&'static str> {
         svc.build.is_some(),
         svc.image.is_some(),
         svc.command.is_some(),
+        svc.release.is_some(),
         svc.port.is_some(),
         !svc.domains.is_empty(),
         svc.healthcheck.is_some(),
@@ -643,6 +645,23 @@ fn validate_workload(path: &str, svc: &ServiceConfig, kind: ServiceKind, c: &mut
             IssueCode::Conflict,
             "only valid for `kind = \"cron\"`",
         );
+    }
+
+    // Release command.
+    if let Some(release) = &svc.release {
+        if kind == ServiceKind::Cron {
+            c.add(
+                format!("{path}.release"),
+                IssueCode::Conflict,
+                "a cron job has no versions to replace",
+            );
+        } else if release.is_empty() || release.iter().any(String::is_empty) {
+            c.add(
+                format!("{path}.release"),
+                IssueCode::InvalidFormat,
+                "expected a command such as [\"python\", \"manage.py\", \"migrate\"]",
+            );
+        }
     }
 
     // Volumes.

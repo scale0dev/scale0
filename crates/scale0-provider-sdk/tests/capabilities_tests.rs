@@ -18,6 +18,7 @@ fn workload(model: ComputeModel) -> WorkloadSpec {
             reference: "x".into(),
         },
         command: None,
+        release_command: None,
         port: Some(80),
         exposure: Exposure::Private,
         healthcheck: None,
