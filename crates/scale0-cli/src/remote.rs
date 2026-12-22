@@ -654,3 +654,22 @@ pub async fn db_connect(reference: &str, store: &str, port: u16) -> Result<Succe
         "Tunnel closed.",
     ))
 }
+
+/// The last lines of one service of a hosted stack.
+pub async fn logs(reference: &str, service: Option<&str>, lines: u32) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let mut path = format!("/v1/stacks/{id}/logs?lines={lines}");
+    if let Some(service) = service {
+        let _ = write!(path, "&service={service}");
+    }
+    let v = s.call(reqwest::Method::GET, &path, None).await?;
+    let mut human = String::new();
+    for l in v["lines"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let _ = writeln!(human, "{}", l["text"].as_str().unwrap_or(""));
+    }
+    if human.is_empty() {
+        human = format!("{name} has written nothing yet.");
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}

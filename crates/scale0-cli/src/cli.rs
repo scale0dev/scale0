@@ -148,6 +148,16 @@ pub enum RemoteAction {
         #[arg(long)]
         confirm: Option<String>,
     },
+    /// Show the last lines a hosted service wrote.
+    Logs {
+        stack: String,
+        /// The service's name; optional when the environment has one.
+        #[arg(long)]
+        service: Option<String>,
+        /// How many lines (at most 500).
+        #[arg(long, default_value_t = 100)]
+        lines: u32,
+    },
     /// List the restore points of a hosted stack's databases.
     Backups { stack: String },
     /// Replace a database's data with a restore point (it is unavailable meanwhile).
