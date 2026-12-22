@@ -3020,6 +3020,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "instant-acme",
+ "ipnet",
  "rustls",
  "rustls-pki-types",
  "serde",

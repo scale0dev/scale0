@@ -15,6 +15,7 @@ http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["server", "client", "http1", "http2"] }
 hyper-util = { version = "0.1.22", features = ["server-auto", "client-legacy", "http1", "http2", "tokio", "service"] }
 instant-acme = "0.8.6"
+ipnet = "2.12.3"
 rustls = "0.23.49"
 rustls-pki-types = { version = "1.16.0", features = ["std"] }
 serde = { workspace = true, features = ["derive"] }

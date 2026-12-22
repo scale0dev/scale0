@@ -64,6 +64,7 @@ struct Inner {
     config: ProxyConfig,
     client: Client<HttpConnector, ProxyBody>,
     challenges: ChallengeStore,
+    db: crate::dbroute::DbRoutes,
     /// Hosts served through a suffix rule, for certificate issuance.
     named: Mutex<BTreeSet<String>>,
 }
@@ -89,6 +90,7 @@ impl Proxy {
                 config,
                 client,
                 challenges: ChallengeStore::default(),
+                db: crate::dbroute::DbRoutes::new(),
                 named: Mutex::default(),
             }),
         }
@@ -106,6 +108,12 @@ impl Proxy {
     #[must_use]
     pub fn routes(&self) -> &Routes {
         &self.inner.routes
+    }
+
+    /// Databases that may be reached from outside, by server name (ADR-0033).
+    #[must_use]
+    pub fn databases(&self) -> &crate::dbroute::DbRoutes {
+        &self.inner.db
     }
 
     /// HTTP-01 tokens answered on `/.well-known/acme-challenge/`.
@@ -248,10 +256,15 @@ impl Proxy {
                     }
                 },
             };
+            let proxy = self.clone();
             let svc = self.connection_service(Some(peer.ip()), true);
             let acceptor = acceptor.clone();
             let cancel = cancel.clone();
             tokio::spawn(async move {
+                let stream = match proxy.route_database(stream, peer.ip()).await {
+                    Some(s) => s,
+                    None => return,
+                };
                 let tls =
                     match tokio::time::timeout(Duration::from_secs(10), acceptor.accept(stream))
                         .await
@@ -277,6 +290,62 @@ impl Proxy {
                     }
                 }
             });
+        }
+    }
+
+    /// Hand a connection to a database route when its server name belongs to one. Returns the
+    /// stream when it is an ordinary connection, `None` when it was handled or refused.
+    async fn route_database(
+        &self,
+        mut stream: tokio::net::TcpStream,
+        peer: IpAddr,
+    ) -> Option<tokio::net::TcpStream> {
+        use crate::dbroute::{Decision, RefusalEvent};
+        let db = &self.inner.db;
+        if db.is_empty() {
+            return Some(stream);
+        }
+        let first = match crate::dbroute::peek_first(&stream, Duration::from_secs(5)).await {
+            Ok(f) => f,
+            Err(_) => return None,
+        };
+        match db.decide(&first, peer, std::time::Instant::now()) {
+            Decision::NotDatabase => Some(stream),
+            Decision::Refuse {
+                reason,
+                server_name,
+            } => {
+                tracing::info!(reason = reason.code(), "database connection refused");
+                let plain = server_name.is_none();
+                db.record(RefusalEvent {
+                    server_name,
+                    source: peer,
+                    reason,
+                });
+                if plain {
+                    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+                    let _ = stream.write_all(&crate::dbroute::plaintext_refusal()).await;
+                    // Read what the client sent before closing: closing a socket with unread data
+                    // resets it, and a reset can discard the error the client has not read yet.
+                    let _ = stream.shutdown().await;
+                    let mut sink = [0u8; 1024];
+                    let _ = tokio::time::timeout(Duration::from_millis(500), async {
+                        while matches!(stream.read(&mut sink).await, Ok(n) if n > 0) {}
+                    })
+                    .await;
+                }
+                None
+            }
+            Decision::Forward {
+                backend,
+                server_name,
+                slot,
+            } => {
+                if let Err(e) = db.forward(stream, backend, &server_name, slot).await {
+                    tracing::debug!(error = %e, "database connection ended");
+                }
+                None
+            }
         }
     }
 

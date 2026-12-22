@@ -4,6 +4,7 @@
 pub mod admin;
 pub mod auto;
 pub mod body;
+pub mod dbroute;
 pub mod proto;
 pub mod routes;
 pub mod server;
