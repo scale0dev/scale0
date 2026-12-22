@@ -148,6 +148,8 @@ pub enum RemoteAction {
         #[arg(long)]
         confirm: Option<String>,
     },
+    /// Show requests that waited for room, and how each ended.
+    Waitlist,
     /// Show the last lines a hosted service wrote.
     Logs {
         stack: String,

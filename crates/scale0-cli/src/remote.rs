@@ -673,3 +673,24 @@ pub async fn logs(reference: &str, service: Option<&str>, lines: u32) -> Result<
     }
     Ok(Success::new(v, human.trim_end().to_string()))
 }
+
+/// Requests the fleet had no room for, with the reason and how each ended.
+pub async fn waitlist() -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let v = s.call(reqwest::Method::GET, "/v1/waitlist", None).await?;
+    let mut human = String::new();
+    for w in v.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let _ = writeln!(
+            human,
+            "{}/{}  {}  {}",
+            w["project"].as_str().unwrap_or("?"),
+            w["environment"].as_str().unwrap_or("?"),
+            w["state"].as_str().unwrap_or("?"),
+            w["reason"].as_str().unwrap_or("")
+        );
+    }
+    if human.is_empty() {
+        human = "Nothing has waited for room.".into();
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}

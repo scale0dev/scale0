@@ -64,6 +64,7 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
             RemoteAction::Down { stack, confirm } => {
                 remote::down(&stack, confirm.as_deref(), g.quiet).await
             }
+            RemoteAction::Waitlist => remote::waitlist().await,
             RemoteAction::Logs {
                 stack,
                 service,
