@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
+use tokio_util::sync::CancellationToken;
 
 /// The PostgreSQL `SSLRequest` message, and the `GSSENCRequest` that some clients try first.
 pub const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
@@ -37,6 +38,10 @@ pub enum Refusal {
     RateLimited,
     /// The name is known but access is switched off, or the name is unknown to this host.
     AccessOff,
+    /// A tunnel token that is forged, malformed or too long-lived.
+    TokenInvalid,
+    /// A tunnel token past its expiry.
+    TokenExpired,
 }
 
 impl Refusal {
@@ -49,6 +54,8 @@ impl Refusal {
             Self::TooManyConnections => "too_many_connections",
             Self::RateLimited => "rate_limited",
             Self::AccessOff => "access_off",
+            Self::TokenInvalid => "token_invalid",
+            Self::TokenExpired => "token_expired",
         }
     }
 }
@@ -88,7 +95,13 @@ struct Entry {
     from_database: AtomicU64,
     accepted: AtomicU64,
     refused: AtomicU64,
+    /// Ends every open connection of this route (access turned off or narrowed).
+    cancel: CancellationToken,
+    /// One life of a route: kept while it stays, new when it is replaced.
+    life: u64,
 }
+
+static LIVES: AtomicU64 = AtomicU64::new(1);
 
 /// Holds one open connection against the limits; released when dropped.
 pub struct Slot {
@@ -183,7 +196,7 @@ impl DbRoutes {
         let mut next = HashMap::new();
         for route in routes {
             let name = route.server_name.to_ascii_lowercase();
-            let entry = match old.get(&name) {
+            let entry = match old.get(&name).filter(|e| e.route.allow == route.allow) {
                 Some(e) => Arc::new(Entry {
                     route,
                     open: AtomicUsize::new(e.open.load(Ordering::SeqCst)),
@@ -203,6 +216,8 @@ impl DbRoutes {
                     from_database: AtomicU64::new(e.from_database.load(Ordering::SeqCst)),
                     accepted: AtomicU64::new(e.accepted.load(Ordering::SeqCst)),
                     refused: AtomicU64::new(e.refused.load(Ordering::SeqCst)),
+                    cancel: e.cancel.clone(),
+                    life: e.life,
                 }),
                 None => Arc::new(Entry {
                     route,
@@ -213,9 +228,17 @@ impl DbRoutes {
                     from_database: AtomicU64::new(0),
                     accepted: AtomicU64::new(0),
                     refused: AtomicU64::new(0),
+                    cancel: CancellationToken::new(),
+                    life: LIVES.fetch_add(1, Ordering::SeqCst),
                 }),
             };
             next.insert(name, entry);
+        }
+        // A route that went away, or whose allow-list changed, loses its open connections.
+        for (name, e) in old.iter() {
+            if next.get(name).is_none_or(|n| n.life != e.life) {
+                e.cancel.cancel();
+            }
         }
         self.table.store(Arc::new(next));
     }
@@ -373,6 +396,9 @@ impl DbRoutes {
             }
         }
         let counters = self.table.load().get(server_name).cloned();
+        let cancel = counters
+            .as_ref()
+            .map_or_else(CancellationToken::new, |e| e.cancel.clone());
         let (mut cr, mut cw) = client.split();
         let (mut ur, mut uw) = upstream.split();
         let up = async {
@@ -385,7 +411,13 @@ impl DbRoutes {
             let _ = cw.shutdown().await;
             n
         };
-        let (a, b) = tokio::join!(up, down);
+        let (a, b) = tokio::select! {
+            both = async { tokio::join!(up, down) } => both,
+            () = cancel.cancelled() => (
+                Err(std::io::Error::new(std::io::ErrorKind::ConnectionAborted, "access was turned off")),
+                Ok(0),
+            ),
+        };
         if let Some(e) = counters {
             e.from_client
                 .fetch_add(a.as_ref().copied().unwrap_or(0), Ordering::SeqCst);

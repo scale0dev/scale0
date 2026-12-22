@@ -212,3 +212,176 @@ async fn dba006_an_ssl_request_client_outside_the_list_is_closed_after_its_hello
     assert!(attempt.is_err());
     r.cancel.cancel();
 }
+
+// ---- tunnels (ADR-0033 amendment) ----
+
+use scale0_proxy::dbtunnel::{Claims, TunnelRoute, sign};
+
+const KEY: &[u8] = b"a key only the control plane and this host know";
+
+struct TunnelRig {
+    proxy: Proxy,
+    addr: std::net::SocketAddr,
+    backend: TcpListener,
+    cancel: CancellationToken,
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+fn token(database: &str, life: u64) -> String {
+    sign(
+        KEY,
+        &Claims {
+            database: database.into(),
+            issued: now(),
+            expires: now() + life,
+            id: "grant".into(),
+        },
+    )
+    .unwrap()
+}
+
+async fn tunnel_rig() -> TunnelRig {
+    let up = spawn_upstream().await;
+    let proxy = Proxy::new(FakeWaker::new(up), ProxyConfig::default());
+    let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    proxy.tunnels().set_secret(KEY.to_vec());
+    proxy.tunnels().set(vec![TunnelRoute {
+        database: "t1/db".into(),
+        backend: backend.local_addr().unwrap(),
+        max_connections: 2,
+    }]);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let cancel = CancellationToken::new();
+    let (p, c) = (proxy.clone(), cancel.clone());
+    tokio::spawn(async move { p.serve(listener, false, c).await });
+    TunnelRig {
+        proxy,
+        addr,
+        backend,
+        cancel,
+    }
+}
+
+/// Send the upgrade request; return the connection and the status line.
+async fn open_tunnel(addr: std::net::SocketAddr, token: Option<&str>) -> (TcpStream, String) {
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    let auth = token.map_or(String::new(), |t| format!("Authorization: Bearer {t}\r\n"));
+    s.write_all(
+        format!(
+            "GET /_scale0/db-tunnel HTTP/1.1\r\nHost: h.example.test\r\nConnection: Upgrade\r\nUpgrade: scale0-db-tunnel\r\n{auth}\r\n"
+        )
+        .as_bytes(),
+    )
+    .await
+    .unwrap();
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if s.read(&mut byte).await.unwrap() == 0 {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    let line = String::from_utf8_lossy(&head)
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .to_string();
+    (s, line)
+}
+
+#[tokio::test]
+async fn dba003_a_valid_token_opens_a_byte_stream_to_the_database() {
+    let r = tunnel_rig().await;
+    let backend = r.backend;
+    tokio::spawn(async move {
+        let (mut s, _) = backend.accept().await.unwrap();
+        let mut buf = [0u8; 64];
+        let n = s.read(&mut buf).await.unwrap();
+        let mut out = b"echo:".to_vec();
+        out.extend_from_slice(&buf[..n]);
+        s.write_all(&out).await.unwrap();
+    });
+    let (mut c, status) = open_tunnel(r.addr, Some(&token("t1/db", 300))).await;
+    assert!(status.contains("101"), "{status}");
+    c.write_all(b"SELECT 1").await.unwrap();
+    let mut got = vec![0u8; 13];
+    c.read_exact(&mut got).await.unwrap();
+    assert_eq!(&got, b"echo:SELECT 1");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn dba002_bad_tokens_are_refused_before_the_database_is_dialled() {
+    let r = tunnel_rig().await;
+    let (_, none) = open_tunnel(r.addr, None).await;
+    assert!(none.contains("401"), "{none}");
+    let (_, forged) = open_tunnel(r.addr, Some("v1.eyJ4IjoxfQ.AAAA")).await;
+    assert!(forged.contains("401"), "{forged}");
+    let (_, other_db) = open_tunnel(r.addr, Some(&token("t2/db", 300))).await;
+    assert!(other_db.contains("403"), "{other_db}");
+    let events: Vec<_> = r
+        .proxy
+        .databases()
+        .take_events()
+        .into_iter()
+        .map(|e| e.reason.code())
+        .collect();
+    assert_eq!(events, vec!["token_invalid", "token_invalid", "access_off"]);
+    let attempt = tokio::time::timeout(Duration::from_millis(300), r.backend.accept()).await;
+    assert!(attempt.is_err(), "the database was never dialled");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn iso105_turning_access_off_ends_an_open_tunnel() {
+    let r = tunnel_rig().await;
+    let backend = r.backend;
+    tokio::spawn(async move {
+        let (mut s, _) = backend.accept().await.unwrap();
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink).await;
+    });
+    let (mut c, status) = open_tunnel(r.addr, Some(&token("t1/db", 300))).await;
+    assert!(status.contains("101"), "{status}");
+    r.proxy.tunnels().set(Vec::new());
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("the tunnel ends")
+        .ok();
+    // And a new one is refused.
+    let (_, again) = open_tunnel(r.addr, Some(&token("t1/db", 300))).await;
+    assert!(again.contains("403"), "{again}");
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn iso105_narrowing_the_allow_list_ends_endpoint_connections() {
+    let r = rig(&["127.0.0.0/8"]).await;
+    let backend = r.backend;
+    tokio::spawn(async move {
+        let (mut s, _) = backend.accept().await.unwrap();
+        let mut sink = Vec::new();
+        let _ = s.read_to_end(&mut sink).await;
+    });
+    let mut c = TcpStream::connect(r.addr).await.unwrap();
+    c.write_all(&client_hello(NAME, &[b"postgresql"]))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    r.proxy.databases().set(Vec::new());
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("the connection ends")
+        .ok();
+    r.cancel.cancel();
+}

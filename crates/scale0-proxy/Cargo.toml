@@ -9,8 +9,10 @@ description = "scale0 sleep/wake reverse proxy"
 [dependencies]
 arc-swap = "1.9.5"
 async-trait = { workspace = true }
+base64 = "0.23.1"
 bytes = "1.12.2"
 futures-util = { workspace = true }
+hmac = "0.13.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.1", features = ["server", "client", "http1", "http2"] }
 hyper-util = { version = "0.1.22", features = ["server-auto", "client-legacy", "http1", "http2", "tokio", "service"] }
@@ -20,6 +22,8 @@ rustls = "0.23.49"
 rustls-pki-types = { version = "1.16.0", features = ["std"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sha2.workspace = true
+subtle = "2.6.1"
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time", "macros", "net", "io-util", "fs"] }
 tokio-rustls = "0.26.6"

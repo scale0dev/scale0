@@ -65,6 +65,7 @@ struct Inner {
     client: Client<HttpConnector, ProxyBody>,
     challenges: ChallengeStore,
     db: crate::dbroute::DbRoutes,
+    tunnels: crate::dbtunnel::Tunnels,
     /// Hosts served through a suffix rule, for certificate issuance.
     named: Mutex<BTreeSet<String>>,
 }
@@ -91,6 +92,7 @@ impl Proxy {
                 client,
                 challenges: ChallengeStore::default(),
                 db: crate::dbroute::DbRoutes::new(),
+                tunnels: crate::dbtunnel::Tunnels::new(),
                 named: Mutex::default(),
             }),
         }
@@ -114,6 +116,12 @@ impl Proxy {
     #[must_use]
     pub fn databases(&self) -> &crate::dbroute::DbRoutes {
         &self.inner.db
+    }
+
+    /// Authorized tunnels to databases, opened with `GET /_scale0/db-tunnel` (ADR-0033).
+    #[must_use]
+    pub fn tunnels(&self) -> &crate::dbtunnel::Tunnels {
+        &self.inner.tunnels
     }
 
     /// HTTP-01 tokens answered on `/.well-known/acme-challenge/`.
@@ -392,6 +400,93 @@ impl Proxy {
         }
     }
 
+    /// `GET /_scale0/db-tunnel`: upgrade to a byte stream to one database, when the token allows.
+    async fn db_tunnel(
+        &self,
+        mut req: Request<Incoming>,
+        peer: Option<IpAddr>,
+    ) -> Response<ProxyBody> {
+        use crate::dbroute::{Refusal as Why, RefusalEvent};
+        use crate::dbtunnel::{Refusal, TokenError};
+        let wants = req
+            .headers()
+            .get(header::UPGRADE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.eq_ignore_ascii_case(crate::dbtunnel::UPGRADE_PROTOCOL));
+        if req.method() != Method::GET || !wants {
+            return text(
+                StatusCode::BAD_REQUEST,
+                "a database tunnel is an upgrade request",
+            );
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let auth = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let admitted = match self.inner.tunnels.admit(auth.as_deref(), now) {
+            Ok(a) => a,
+            Err(refusal) => {
+                tracing::info!(reason = refusal.code(), "database tunnel refused");
+                if let Some(source) = peer {
+                    self.inner.db.record(RefusalEvent {
+                        server_name: None,
+                        source,
+                        reason: match refusal {
+                            Refusal::Token(TokenError::Expired) => Why::TokenExpired,
+                            Refusal::Token(_) => Why::TokenInvalid,
+                            Refusal::AccessOff => Why::AccessOff,
+                            Refusal::TooManyConnections => Why::TooManyConnections,
+                        },
+                    });
+                }
+                let status = match refusal {
+                    Refusal::Token(_) => StatusCode::UNAUTHORIZED,
+                    Refusal::AccessOff => StatusCode::FORBIDDEN,
+                    Refusal::TooManyConnections => StatusCode::TOO_MANY_REQUESTS,
+                };
+                return text(status, refusal.code());
+            }
+        };
+        // Reach the database before saying yes, so that an unreachable one is an error here.
+        let upstream = match tokio::time::timeout(
+            Duration::from_secs(5),
+            tokio::net::TcpStream::connect(admitted.backend),
+        )
+        .await
+        {
+            Ok(Ok(s)) => s,
+            _ => return text(StatusCode::BAD_GATEWAY, "the database is not reachable"),
+        };
+        let upgrade = hyper::upgrade::on(&mut req);
+        tokio::spawn(async move {
+            let Ok(client) = upgrade.await else {
+                return;
+            };
+            let mut client = TokioIo::new(client);
+            let mut upstream = upstream;
+            let counted = tokio::select! {
+                r = tokio::io::copy_bidirectional(&mut client, &mut upstream) => r.ok(),
+                () = admitted.cancel.cancelled() => None,
+            };
+            if let Some((up, down)) = counted {
+                admitted.count(up, down);
+            }
+        });
+        let mut out = Response::new(empty());
+        *out.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+        out.headers_mut().insert(
+            header::UPGRADE,
+            HeaderValue::from_static(crate::dbtunnel::UPGRADE_PROTOCOL),
+        );
+        out.headers_mut()
+            .insert(header::CONNECTION, HeaderValue::from_static("upgrade"));
+        out
+    }
+
     async fn handle(
         &self,
         req: Request<Incoming>,
@@ -408,6 +503,9 @@ impl Proxy {
                 Some(auth) => text(StatusCode::OK, auth),
                 None => text(StatusCode::NOT_FOUND, "not found"),
             };
+        }
+        if req.uri().path() == crate::dbtunnel::PATH {
+            return self.db_tunnel(req, peer).await;
         }
         let service = {
             let table = self.inner.routes.load();
