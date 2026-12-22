@@ -17,6 +17,10 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
+/// The PostgreSQL `SSLRequest` message, and the `GSSENCRequest` that some clients try first.
+pub const SSL_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
+pub const GSSENC_REQUEST: [u8; 8] = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x30];
+
 /// ALPN protocol name that PostgreSQL 17 and later clients send with `sslnegotiation=direct`.
 pub const ALPN_POSTGRESQL: &[u8] = b"postgresql";
 
@@ -245,6 +249,20 @@ impl DbRoutes {
     /// Decide from the first bytes of a connection (everything the client has sent so far).
     #[must_use]
     pub fn decide(&self, first: &[u8], source: IpAddr, now: Instant) -> Decision {
+        self.decide_with(first, source, now, false)
+    }
+
+    /// Like [`decide`](Self::decide). `after_ssl_request` is set when the client asked for TLS the
+    /// PostgreSQL way (an `SSLRequest` first, answered by the proxy): the `postgresql` ALPN
+    /// protocol is then not required, because only direct TLS clients send it.
+    #[must_use]
+    pub fn decide_with(
+        &self,
+        first: &[u8],
+        source: IpAddr,
+        now: Instant,
+        after_ssl_request: bool,
+    ) -> Decision {
         let table = self.table.load();
         if table.is_empty() {
             return Decision::NotDatabase;
@@ -277,7 +295,7 @@ impl DbRoutes {
                 server_name: Some(name.clone()),
             }
         };
-        if !hello.alpn.iter().any(|p| p == ALPN_POSTGRESQL) {
+        if !after_ssl_request && !hello.alpn.iter().any(|p| p == ALPN_POSTGRESQL) {
             return refuse(Refusal::TlsRequired);
         }
         let route = &entry.route;
@@ -338,11 +356,22 @@ impl DbRoutes {
         backend: SocketAddr,
         server_name: &str,
         _slot: Slot,
+        replay_ssl_request: bool,
     ) -> std::io::Result<()> {
         let mut upstream =
             tokio::time::timeout(Duration::from_secs(5), TcpStream::connect(backend))
                 .await
                 .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "backend"))??;
+        if replay_ssl_request {
+            // The client has its `S` from us already. Ask the database for its own, then relay the
+            // client's handshake (still unread on the client socket) untouched.
+            upstream.write_all(&SSL_REQUEST).await?;
+            let mut answer = [0u8; 1];
+            tokio::io::AsyncReadExt::read_exact(&mut upstream, &mut answer).await?;
+            if answer[0] != b'S' {
+                return Err(std::io::Error::other("the database does not offer TLS"));
+            }
+        }
         let counters = self.table.load().get(server_name).cloned();
         let (mut cr, mut cw) = client.split();
         let (mut ur, mut uw) = upstream.split();
@@ -761,7 +790,7 @@ mod tests {
                     server_name,
                     slot,
                 } => {
-                    t2.forward(stream, backend, &server_name, slot)
+                    t2.forward(stream, backend, &server_name, slot, false)
                         .await
                         .unwrap();
                 }

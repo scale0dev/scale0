@@ -305,18 +305,58 @@ impl Proxy {
         if db.is_empty() {
             return Some(stream);
         }
-        let first = match crate::dbroute::peek_first(&stream, Duration::from_secs(5)).await {
+        let mut first = match crate::dbroute::peek_first(&stream, Duration::from_secs(5)).await {
             Ok(f) => f,
             Err(_) => return None,
         };
-        match db.decide(&first, peer, std::time::Instant::now()) {
+        // PostgreSQL clients ask for TLS with an SSLRequest (some try GSSENCRequest first). The
+        // proxy answers, so that the TLS handshake that follows names the database.
+        let mut after_ssl = false;
+        for _ in 0..2 {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let head: [u8; 8] = match first.get(..8).and_then(|h| h.try_into().ok()) {
+                Some(h) => h,
+                None => break,
+            };
+            let answer = if head == crate::dbroute::SSL_REQUEST {
+                b'S'
+            } else if head == crate::dbroute::GSSENC_REQUEST {
+                b'N'
+            } else {
+                break;
+            };
+            let mut taken = [0u8; 8];
+            if stream.read_exact(&mut taken).await.is_err()
+                || stream.write_all(&[answer]).await.is_err()
+            {
+                return None;
+            }
+            first = match crate::dbroute::peek_first(&stream, Duration::from_secs(5)).await {
+                Ok(f) => f,
+                Err(_) => return None,
+            };
+            if answer == b'S' {
+                after_ssl = true;
+                break;
+            }
+        }
+        let decision = db.decide_with(&first, peer, std::time::Instant::now(), after_ssl);
+        let decision = match decision {
+            // We already said yes to TLS: nobody else can serve this connection.
+            Decision::NotDatabase if after_ssl => Decision::Refuse {
+                reason: crate::dbroute::Refusal::AccessOff,
+                server_name: None,
+            },
+            other => other,
+        };
+        match decision {
             Decision::NotDatabase => Some(stream),
             Decision::Refuse {
                 reason,
                 server_name,
             } => {
                 tracing::info!(reason = reason.code(), "database connection refused");
-                let plain = server_name.is_none();
+                let plain = server_name.is_none() && !after_ssl;
                 db.record(RefusalEvent {
                     server_name,
                     source: peer,
@@ -341,7 +381,10 @@ impl Proxy {
                 server_name,
                 slot,
             } => {
-                if let Err(e) = db.forward(stream, backend, &server_name, slot).await {
+                if let Err(e) = db
+                    .forward(stream, backend, &server_name, slot, after_ssl)
+                    .await
+                {
                     tracing::debug!(error = %e, "database connection ended");
                 }
                 None

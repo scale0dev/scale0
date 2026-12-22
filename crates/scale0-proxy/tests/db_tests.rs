@@ -108,8 +108,8 @@ async fn dba006_an_allowed_client_reaches_the_database_untouched() {
 #[tokio::test]
 async fn dba006_plain_text_gets_an_error_naming_the_reason_and_is_recorded() {
     let r = rig(&["127.0.0.0/8"]).await;
-    let ssl_request = [0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f];
-    let out = closed_without_reply(r.addr, &ssl_request).await;
+    let startup = [0, 0, 0, 40, 0, 3, 0, 0, b'u', b's', b'e', b'r'];
+    let out = closed_without_reply(r.addr, &startup).await;
     assert_eq!(
         out.first(),
         Some(&b'E'),
@@ -143,6 +143,71 @@ async fn dba006_a_database_with_access_off_is_unreachable() {
     r.proxy.databases().set(Vec::new());
     // With no route the name is just an unknown HTTPS name: no byte reaches any backend.
     let _ = closed_without_reply(r.addr, &client_hello(NAME, &[b"postgresql"])).await;
+    let attempt = tokio::time::timeout(Duration::from_millis(300), r.backend.accept()).await;
+    assert!(attempt.is_err());
+    r.cancel.cancel();
+}
+
+/// The usual way: `psql` asks `SSLRequest` first, the proxy says yes, the TLS hello names the
+/// database, and the proxy asks the database for its own yes before relaying the hello.
+#[tokio::test]
+async fn dba006_an_ssl_request_client_is_routed_by_the_name_in_its_hello() {
+    let r = rig(&["127.0.0.0/8"]).await;
+    let hello = client_hello(NAME, &[]);
+    let expect = hello.clone();
+    let backend = r.backend;
+    let seen = tokio::spawn(async move {
+        let (mut s, _) = backend.accept().await.unwrap();
+        let mut ask = [0u8; 8];
+        s.read_exact(&mut ask).await.unwrap();
+        assert_eq!(ask, scale0_proxy::dbroute::SSL_REQUEST);
+        s.write_all(b"S").await.unwrap();
+        let mut got = vec![0u8; expect.len()];
+        s.read_exact(&mut got).await.unwrap();
+        s.write_all(b"ok").await.unwrap();
+        got == expect
+    });
+    let mut c = TcpStream::connect(r.addr).await.unwrap();
+    c.write_all(&scale0_proxy::dbroute::SSL_REQUEST)
+        .await
+        .unwrap();
+    let mut yes = [0u8; 1];
+    c.read_exact(&mut yes).await.unwrap();
+    assert_eq!(&yes, b"S");
+    c.write_all(&hello).await.unwrap();
+    let mut reply = [0u8; 2];
+    c.read_exact(&mut reply).await.unwrap();
+    assert_eq!(&reply, b"ok");
+    assert!(seen.await.unwrap());
+    r.cancel.cancel();
+}
+
+#[tokio::test]
+async fn dba006_an_ssl_request_client_outside_the_list_is_closed_after_its_hello() {
+    let r = rig(&["10.0.0.0/8"]).await;
+    let mut c = TcpStream::connect(r.addr).await.unwrap();
+    c.write_all(&scale0_proxy::dbroute::GSSENC_REQUEST)
+        .await
+        .unwrap();
+    let mut no = [0u8; 1];
+    c.read_exact(&mut no).await.unwrap();
+    assert_eq!(&no, b"N", "no GSS encryption here");
+    c.write_all(&scale0_proxy::dbroute::SSL_REQUEST)
+        .await
+        .unwrap();
+    let mut yes = [0u8; 1];
+    c.read_exact(&mut yes).await.unwrap();
+    assert_eq!(&yes, b"S");
+    c.write_all(&client_hello(NAME, &[])).await.unwrap();
+    let mut rest = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), c.read_to_end(&mut rest))
+        .await
+        .expect("closed")
+        .ok();
+    assert!(rest.is_empty());
+    let events = r.proxy.databases().take_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].reason, Refusal::SourceNotAllowed);
     let attempt = tokio::time::timeout(Duration::from_millis(300), r.backend.accept()).await;
     assert!(attempt.is_err());
     r.cancel.cancel();
