@@ -342,3 +342,68 @@ async fn bld004_builds_from_a_pinned_git_url() {
     teardown(&e).await;
     assert_eq!(residue(&e.backend, &org).await, Vec::<String>::new());
 }
+
+/// In a monorepo each service is built from its own directory. Two services of
+/// one pinned public repository must give two images whose contents are their own (needs the
+/// internet and takes a few minutes: both run `npm ci`).
+#[tokio::test]
+async fn src001_a_monorepo_service_builds_from_its_directory() {
+    const REPO: &str =
+        "https://github.com/docker/awesome-compose.git#2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959";
+    let dir = tempfile::tempdir().unwrap();
+    let Some(e) = env("monorepo", dir.path()).await else {
+        panic!("no Docker engine is reachable");
+    };
+    let org = e.target.org_id.to_string();
+    let s = stack(&format!(
+        "name = \"dokmono\"\nprovider = \"docker\"\nregion = \"local\"\n\n\
+         [services.api]\nbuild = \"{REPO}:react-express-mysql/backend\"\nport = 80\n\n\
+         [services.web]\nbuild = \"{REPO}:react-express-mysql/frontend\"\nport = 3000\n"
+    ));
+    let report = e
+        .engine
+        .up(&e.target, &s, &RunOptions::default())
+        .await
+        .unwrap();
+    assert!(report.ok(), "up failed: {:?}", report.failures());
+    let images = e
+        .backend
+        .list(ObjKind::Image, &[("scale0.org_id", org.as_str())])
+        .await
+        .unwrap();
+    assert_eq!(images.len(), 2, "one image per service: {images:?}");
+    let mut names = Vec::new();
+    for image in &images {
+        let run = |file: &str| {
+            let out = std::process::Command::new("docker")
+                .args(["run", "--rm", "--entrypoint", "cat", &image.name, file])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        // The API image keeps its package.json; the web image ends as nginx serving the built site.
+        let pkg = run("/code/package.json");
+        let name = pkg
+            .lines()
+            .find(|l| l.contains("\"name\""))
+            .map(|l| l.trim().to_string());
+        names.push(name.unwrap_or_else(|| {
+            if run("/usr/share/nginx/html/index.html").contains("<html") {
+                "static site".into()
+            } else {
+                String::new()
+            }
+        }));
+    }
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            "\"name\": \"node-docker-good-defaults\",".to_string(),
+            "static site".to_string()
+        ],
+        "each image holds only its own directory"
+    );
+    teardown(&e).await;
+    assert_eq!(residue(&e.backend, &org).await, Vec::<String>::new());
+}

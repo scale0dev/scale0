@@ -16,9 +16,9 @@ use std::time::Duration;
 const SOURCE: &str =
     "https://github.com/crccheck/docker-hello-world.git#bbed28cb775515c10d98d8e807aae4ac06e0fa8c";
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
-async fn prod002_a_git_source_builds_to_a_digest_and_leaves_nothing() {
+/// Build `source_url` to a digest in a fresh registry named `registry`, delete everything, assert
+/// nothing is left, and return the image reference.
+async fn build_and_clean(source_url: &str, registry: &str) -> String {
     let live = common::live().await;
     let boundary = format!(
         "arn:aws:iam::{}:policy/scale0-sandbox-boundary",
@@ -33,11 +33,11 @@ async fn prod002_a_git_source_builds_to_a_digest_and_leaves_nothing() {
     });
     let session = provider.connect(&common::connection(), &op).await.unwrap();
 
-    let key = ResourceKey::new(ResourceKind::Registry, "build-live");
+    let key = ResourceKey::new(ResourceKind::Registry, registry);
     let req = ApplyRequest {
         key: key.clone(),
         spec: ResourceSpec::Registry(RegistrySpec {
-            name: "build-live".into(),
+            name: registry.into(),
             keep_last: 3,
             builder: true,
         }),
@@ -60,7 +60,7 @@ async fn prod002_a_git_source_builds_to_a_digest_and_leaves_nothing() {
             .unwrap_or_default()
             .to_string();
         let repo = Repo { name, uri, arn };
-        let source = builds::parse_git(SOURCE)?;
+        let source = builds::parse_git(source_url)?;
         loop {
             match builds::ensure_image(&live.bound, &op, &repo, &source, "hello1").await? {
                 Build::Ready { image } => {
@@ -83,4 +83,20 @@ async fn prod002_a_git_source_builds_to_a_digest_and_leaves_nothing() {
     assert!(left.is_empty(), "{left:?}");
     let image = result.unwrap();
     assert!(image.contains("@sha256:"), "{image}");
+    image
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
+async fn prod002_a_git_source_builds_to_a_digest_and_leaves_nothing() {
+    build_and_clean(SOURCE, "build-live").await;
+}
+
+/// CodeBuild builds a service's own directory of a monorepo. The repository
+/// root has no Dockerfile, so a build that ignored the directory could not succeed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live AWS sandbox: run with --ignored and SCALE0_SANDBOX_BUCKET"]
+async fn src002_codebuild_uses_the_service_directory() {
+    let url = "https://github.com/docker/awesome-compose.git#2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959:react-express-mysql/backend";
+    build_and_clean(url, "build-mono").await;
 }
