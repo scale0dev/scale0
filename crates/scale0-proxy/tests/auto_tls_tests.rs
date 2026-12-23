@@ -53,6 +53,7 @@ async fn dom004_only_names_that_reach_the_host_are_ordered() {
                 idle_timeout_secs: Some(60),
                 min_replicas: 0,
                 running_at: None,
+                also_at: Vec::new(),
             }],
             routes: vec![
                 Route {
@@ -129,6 +130,7 @@ async fn dom004_routed_names_are_listed_when_asked_for() {
                     idle_timeout_secs: None,
                     min_replicas: 1,
                     running_at: None,
+                    also_at: Vec::new(),
                 }],
                 routes: ["b.example.com", "a.example.com"]
                     .map(|host| Route {

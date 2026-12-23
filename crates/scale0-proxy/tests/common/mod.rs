@@ -179,6 +179,7 @@ impl Harness {
                     idle_timeout_secs: Some(30),
                     min_replicas: 0,
                     running_at: None,
+                    also_at: Vec::new(),
                 }],
             })
             .unwrap();

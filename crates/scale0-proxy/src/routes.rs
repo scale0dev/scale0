@@ -28,6 +28,9 @@ pub struct ServiceDef {
     /// Set when the service is already running (for example after an agent restart).
     #[serde(default)]
     pub running_at: Option<SocketAddr>,
+    /// Addresses of further copies of the service; requests take turns over all copies (FLT-020).
+    #[serde(default)]
+    pub also_at: Vec<SocketAddr>,
 }
 
 /// A complete table. Newer generations replace older ones as a whole.
@@ -137,6 +140,7 @@ impl Routes {
                 if let Some(addr) = def.running_at {
                     svc.adopt_running(addr);
                 }
+                svc.set_replicas(def.also_at.clone());
                 services.insert(def.name.clone(), svc);
             }
             let mut hosts = HashMap::new();

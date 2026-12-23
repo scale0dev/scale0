@@ -264,6 +264,7 @@ async fn rt003_a_dead_upstream_is_detected_and_the_service_is_woken_again() {
                 idle_timeout_secs: Some(30),
                 min_replicas: 0,
                 running_at: None,
+                also_at: Vec::new(),
             }],
         })
         .unwrap();

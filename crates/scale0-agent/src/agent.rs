@@ -288,6 +288,7 @@ impl Agent {
                     idle_timeout_secs: s.idle_timeout_secs,
                     min_replicas: s.min_replicas,
                     running_at: s.upstream,
+                    also_at: Vec::new(),
                 })
                 .collect(),
         })

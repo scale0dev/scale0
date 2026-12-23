@@ -44,6 +44,11 @@ pub struct Service {
     requests: AtomicU64,
     idle_timeout_secs: AtomicU64,
     min_replicas: AtomicU32,
+    /// Further copies of the service that take their share of requests while it is awake. The
+    /// address the state holds is the first copy (FLT-020).
+    replicas: Mutex<Vec<SocketAddr>>,
+    /// Which copy answers next.
+    turn: AtomicUsize,
     waker: Arc<dyn Waker>,
 }
 
@@ -62,6 +67,8 @@ impl Service {
             requests: AtomicU64::new(0),
             idle_timeout_secs: AtomicU64::new(0),
             min_replicas: AtomicU32::new(0),
+            replicas: Mutex::new(Vec::new()),
+            turn: AtomicUsize::new(0),
             waker,
         });
         s.configure(idle_timeout, min_replicas);
@@ -105,13 +112,34 @@ impl Service {
         self.requests.load(Ordering::Relaxed)
     }
 
-    /// The upstream when awake.
+    /// The upstream when awake: the copies take turns.
     #[must_use]
     pub fn awake_upstream(&self) -> Option<SocketAddr> {
         match &*lock(&self.state) {
-            State::Awake(a) => Some(*a),
+            State::Awake(a) => Some(self.pick(*a)),
             _ => None,
         }
+    }
+
+    /// The next copy in turn among the first one and the others.
+    fn pick(&self, first: SocketAddr) -> SocketAddr {
+        let others = lock(&self.replicas);
+        if others.is_empty() {
+            return first;
+        }
+        let at = self.turn.fetch_add(1, Ordering::Relaxed) % (others.len() + 1);
+        if at == 0 { first } else { others[at - 1] }
+    }
+
+    /// Replace the other copies. Open streams are not touched; new requests spread over the new set.
+    pub fn set_replicas(&self, others: Vec<SocketAddr>) {
+        *lock(&self.replicas) = others;
+    }
+
+    /// The other copies now.
+    #[must_use]
+    pub fn replicas(&self) -> Vec<SocketAddr> {
+        lock(&self.replicas).clone()
     }
 
     /// Record activity now.
@@ -131,6 +159,14 @@ impl Service {
 
     /// The upstream failed to accept a connection: forget it so the next request wakes again.
     pub fn mark_unreachable(&self, addr: SocketAddr) {
+        {
+            // One of the other copies: drop it from the rotation and carry on with the rest.
+            let mut others = lock(&self.replicas);
+            if let Some(at) = others.iter().position(|a| *a == addr) {
+                others.remove(at);
+                return;
+            }
+        }
         let mut st = lock(&self.state);
         if matches!(&*st, State::Awake(a) if *a == addr) {
             *st = State::Sleeping;
@@ -161,7 +197,7 @@ impl Service {
             let next = {
                 let mut st = lock(&self.state);
                 match &*st {
-                    State::Awake(a) => return Ok(*a),
+                    State::Awake(a) => return Ok(self.pick(*a)),
                     State::Waking(f) => Next::Wake(f.clone()),
                     State::Draining(f) => Next::AfterSleep(f.clone()),
                     State::Sleeping => {
@@ -172,7 +208,7 @@ impl Service {
                 }
             };
             match next {
-                Next::Wake(f) => return f.await,
+                Next::Wake(f) => return f.await.map(|a| self.pick(a)),
                 Next::AfterSleep(f) => {
                     let _ = f.await;
                 }

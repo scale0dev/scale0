@@ -218,6 +218,7 @@ async fn acme_issues_via_pebble_the_proxy_serves_it_and_restart_reuses_the_cache
                 idle_timeout_secs: Some(30),
                 min_replicas: 0,
                 running_at: None,
+                also_at: Vec::new(),
             }],
         })
         .unwrap();

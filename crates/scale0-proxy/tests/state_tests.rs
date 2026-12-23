@@ -22,6 +22,7 @@ fn set(generation: u64, idle: Option<u64>, min: u32) -> RouteSet {
             idle_timeout_secs: idle,
             min_replicas: min,
             running_at: None,
+            also_at: Vec::new(),
         }],
     }
 }
@@ -43,6 +44,7 @@ async fn rt002_readers_never_see_a_mixed_table_and_stale_pushes_are_rejected() {
             idle_timeout_secs: None,
             min_replicas: 0,
             running_at: None,
+            also_at: Vec::new(),
         }],
     };
     proxy.set_routes(&table(1)).unwrap();
@@ -147,5 +149,43 @@ async fn a_route_swap_keeps_awake_services_awake() {
     proxy.set_routes(&set(2, Some(120), 0)).unwrap();
     let svc = proxy.routes().load().lookup("a.localhost").unwrap().clone();
     assert_eq!(svc.state(), ServiceState::Awake);
+    assert_eq!(waker.wakes.load(Ordering::SeqCst), 1);
+}
+
+/// FLT-020: the copies of a service take turns, a copy that cannot be reached leaves the turns and
+/// the rest carry on, and a new table with other copies replaces them without waking anything again.
+#[tokio::test(start_paused = true)]
+async fn flt020_copies_take_turns_and_an_unreachable_copy_leaves_the_rotation() {
+    let first: std::net::SocketAddr = "127.0.0.1:9".parse().unwrap();
+    let b: std::net::SocketAddr = "127.0.0.2:9".parse().unwrap();
+    let c: std::net::SocketAddr = "127.0.0.3:9".parse().unwrap();
+    let waker = FakeWaker::new(first);
+    let proxy = Proxy::new(waker.clone(), ProxyConfig::default());
+    let with = |generation: u64, also: Vec<std::net::SocketAddr>| {
+        let mut s = set(generation, None, 1);
+        s.services[0].also_at = also;
+        s
+    };
+    proxy.set_routes(&with(1, vec![b, c])).unwrap();
+    let svc = proxy.routes().load().lookup("a.localhost").unwrap().clone();
+    let mut seen = Vec::new();
+    for _ in 0..6 {
+        seen.push(svc.ensure_awake().await.unwrap());
+    }
+    assert_eq!(seen, [first, b, c, first, b, c]);
+    assert_eq!(waker.wakes.load(Ordering::SeqCst), 1, "one wake for all copies");
+
+    svc.mark_unreachable(b);
+    assert_eq!(svc.state(), ServiceState::Awake, "the service itself stays up");
+    let seen: Vec<_> = [(); 4]
+        .iter()
+        .map(|()| svc.awake_upstream().unwrap())
+        .collect();
+    assert!(!seen.contains(&b), "{seen:?}");
+    assert!(seen.contains(&first) && seen.contains(&c));
+
+    // A new table with one copy fewer: nothing wakes again, the rotation shrinks.
+    proxy.set_routes(&with(2, vec![c])).unwrap();
+    assert_eq!(svc.replicas(), vec![c]);
     assert_eq!(waker.wakes.load(Ordering::SeqCst), 1);
 }
