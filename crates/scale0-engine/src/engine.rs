@@ -806,6 +806,13 @@ pub fn restore_token(t: &Target, store: &ResourceKey, backup: &str) -> String {
 /// How much longer than usual a resource may take: managed services are created and deleted in
 /// minutes to a quarter of an hour, where a container on a host takes seconds.
 fn patience(spec: &ResourceSpec) -> u32 {
+    // A store on a host waits for the host to boot, pull the image and report: a fleet host from
+    // zero takes about five minutes by itself (measured live, 2026-12-22).
+    if let ResourceSpec::Store(s) = spec
+        && s.placement != StorePlacement::Managed
+    {
+        return ON_HOST_STORE;
+    }
     let slow = match spec {
         ResourceSpec::Network(n) => n.multi_zone,
         ResourceSpec::Store(s) => s.placement == StorePlacement::Managed,
@@ -817,6 +824,7 @@ fn patience(spec: &ResourceSpec) -> u32 {
 }
 
 const SLOW: u32 = 6;
+const ON_HOST_STORE: u32 = 3;
 
 fn make_ctx(
     eng: &Engine,
