@@ -173,10 +173,18 @@ async fn flt020_copies_take_turns_and_an_unreachable_copy_leaves_the_rotation() 
         seen.push(svc.ensure_awake().await.unwrap());
     }
     assert_eq!(seen, [first, b, c, first, b, c]);
-    assert_eq!(waker.wakes.load(Ordering::SeqCst), 1, "one wake for all copies");
+    assert_eq!(
+        waker.wakes.load(Ordering::SeqCst),
+        1,
+        "one wake for all copies"
+    );
 
     svc.mark_unreachable(b);
-    assert_eq!(svc.state(), ServiceState::Awake, "the service itself stays up");
+    assert_eq!(
+        svc.state(),
+        ServiceState::Awake,
+        "the service itself stays up"
+    );
     let seen: Vec<_> = [(); 4]
         .iter()
         .map(|()| svc.awake_upstream().unwrap())
