@@ -700,6 +700,50 @@ pub async fn metrics(reference: &str) -> Result<Success, CliError> {
     Ok(Success::new(v, human.trim_end().to_string()))
 }
 
+/// The builds of a hosted stack's repository: the directory, how each ended, and the last lines
+/// of what a failed one wrote.
+///
+/// # Errors
+/// The session, the stack reference or the request failed.
+pub async fn builds(reference: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let v = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/builds"),
+            None,
+        )
+        .await?;
+    let mut human = String::new();
+    for b in v.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let dir = b["directory"]
+            .as_str()
+            .filter(|d| !d.is_empty())
+            .unwrap_or(".");
+        let _ = write!(
+            human,
+            "{:<24} {:<10}",
+            dir,
+            b["state"].as_str().unwrap_or("?")
+        );
+        if let Some(seconds) = b["seconds"].as_i64() {
+            let _ = write!(human, " {seconds} s");
+        }
+        human.push('\n');
+        if b["state"] == "failed" {
+            let lines = b["log"].as_array().map(Vec::as_slice).unwrap_or_default();
+            for l in &lines[lines.len().saturating_sub(10)..] {
+                let _ = writeln!(human, "    {}", l.as_str().unwrap_or(""));
+            }
+        }
+    }
+    if human.is_empty() {
+        human = format!("{name} has not built anything.");
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}
+
 pub async fn logs(reference: &str, service: Option<&str>, lines: u32) -> Result<Success, CliError> {
     let s = Session::open().await?;
     let (id, name) = resolve(&s, reference).await?;

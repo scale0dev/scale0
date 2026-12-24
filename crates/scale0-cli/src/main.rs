@@ -71,6 +71,7 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
                 lines,
             } => remote::logs(&stack, service.as_deref(), lines).await,
             RemoteAction::Metrics { stack } => remote::metrics(&stack).await,
+            RemoteAction::Builds { stack } => remote::builds(&stack).await,
             RemoteAction::Backups { stack } => remote::backups(&stack).await,
             RemoteAction::Restore {
                 stack,
