@@ -1521,7 +1521,10 @@ impl Run<'_> {
                 .session()?
                 .apply(
                     &req,
-                    &self.patient_ctx(&format!("apply:{key}"), patience(&current)),
+                    &self.patient_ctx(
+                        &format!("apply:{key}"),
+                        patience(&current).max(self.eng.provider.patience(&current)),
+                    ),
                 )
                 .await
             {
@@ -1589,7 +1592,13 @@ impl Run<'_> {
         let mut polls = 0u32;
         while !obs.status.is_terminal() {
             polls += 1;
-            if polls > self.eng.config.max_polls.saturating_mul(patience(&current)) {
+            if polls
+                > self
+                    .eng
+                    .config
+                    .max_polls
+                    .saturating_mul(patience(&current).max(self.eng.provider.patience(&current)))
+            {
                 return self
                     .fail_node(
                         key,

@@ -195,6 +195,12 @@ pub trait Provider: Send + Sync {
     fn api_version(&self) -> ApiVersion;
     /// Static, available without credentials.
     fn capabilities(&self) -> &Capabilities;
+    /// How many times the engine's usual deadline an apply of `spec` may need before it is
+    /// ready here, when this provider is slower than the engine assumes: a provider that boots
+    /// a machine only when something needs it, say. The engine never waits less for this.
+    fn patience(&self, _spec: &ResourceSpec) -> u32 {
+        1
+    }
     /// Version of the `ProviderData` this provider writes.
     fn provider_data_version(&self) -> u32;
 
