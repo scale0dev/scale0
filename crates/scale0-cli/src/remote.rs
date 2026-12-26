@@ -237,8 +237,29 @@ struct Session {
     jwt: String,
 }
 
+/// The API address and key to use when no person is signed in, as in CI: `SCALE0_API_KEY`, with
+/// `SCALE0_API_URL` when the control plane is not the hosted one.
+fn keyed(key: Option<String>, url: Option<String>) -> Option<(String, String)> {
+    let key = key.filter(|k| k.starts_with("s0_"))?;
+    let url = url
+        .filter(|u| !u.is_empty())
+        .unwrap_or_else(|| "https://api.scale0.dev".to_string());
+    Some((url.trim_end_matches('/').to_string(), key))
+}
+
 impl Session {
     async fn open() -> Result<Self, CliError> {
+        // An API key is sent as it is: the control plane checks it on every request.
+        if let Some((api, jwt)) = keyed(
+            std::env::var("SCALE0_API_KEY").ok(),
+            std::env::var("SCALE0_API_URL").ok(),
+        ) {
+            return Ok(Self {
+                client: http()?,
+                api,
+                jwt,
+            });
+        }
         let c = load().await?;
         let client = http()?;
         let r = client
@@ -781,4 +802,22 @@ pub async fn waitlist() -> Result<Success, CliError> {
         human = "Nothing has waited for room.".into();
     }
     Ok(Success::new(v, human.trim_end().to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn dba004_an_api_key_signs_in_without_a_person() {
+        let key = Some("s0_abc".to_string());
+        assert_eq!(
+            super::keyed(key.clone(), Some("http://localhost:8180/".to_string())),
+            Some(("http://localhost:8180".to_string(), "s0_abc".to_string()))
+        );
+        assert_eq!(
+            super::keyed(key, None).map(|(url, _)| url),
+            Some("https://api.scale0.dev".to_string())
+        );
+        assert_eq!(super::keyed(Some("something-else".to_string()), None), None);
+        assert_eq!(super::keyed(None, None), None);
+    }
 }
