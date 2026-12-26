@@ -344,6 +344,13 @@ fn validate_store(
             "expected a size like `20GB`",
         );
     }
+    if svc.persistence.is_some() && store != StoreKind::Redis {
+        c.add(
+            format!("{path}.persistence"),
+            IssueCode::Conflict,
+            "only valid for redis",
+        );
+    }
     if !svc.extensions.is_empty() && store != StoreKind::Postgres {
         c.add(
             format!("{path}.extensions"),
@@ -464,6 +471,7 @@ fn validate_workload(path: &str, svc: &ServiceConfig, kind: ServiceKind, c: &mut
         ("storage", svc.storage.is_some()),
         ("branching", svc.branching),
         ("extensions", !svc.extensions.is_empty()),
+        ("persistence", svc.persistence.is_some()),
         ("shared", svc.shared),
         ("enabled", svc.enabled.is_some()),
         ("provider", svc.provider.is_some()),

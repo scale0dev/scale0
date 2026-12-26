@@ -238,11 +238,24 @@ pub struct StoreSpec {
     pub shared: bool,
     pub queue_backend: Option<QueueBackend>,
     pub bucket: Option<String>,
+    /// False for a cache that keeps nothing on disk.
+    #[serde(default = "kept", skip_serializing_if = "is_kept")]
+    pub persistent: bool,
     /// The restore point a new database starts from. Used only when it is created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_from: Option<String>,
     pub placement: StorePlacement,
     pub network: ResourceKey,
+}
+
+fn kept() -> bool {
+    true
+}
+
+// The signature serde asks for.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_kept(persistent: &bool) -> bool {
+    *persistent
 }
 
 /// A persistent volume.

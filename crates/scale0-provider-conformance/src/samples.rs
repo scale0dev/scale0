@@ -56,6 +56,7 @@ pub fn host() -> HostSpec {
 #[must_use]
 pub fn store(name: &str, kind: StoreKind, placement: StorePlacement) -> StoreSpec {
     StoreSpec {
+        persistent: true,
         name: name.into(),
         kind,
         version: None,

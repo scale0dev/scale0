@@ -332,6 +332,14 @@
           "default": null,
           "description": "What this entry is. Inferred from the name for `postgres`/`redis`/`queue`/`storage`,\notherwise `container`."
         },
+        "persistence": {
+          "default": null,
+          "description": "Redis: set `false` for a cache that keeps nothing on disk and starts empty.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "port": {
           "default": null,
           "description": "Listening port.",

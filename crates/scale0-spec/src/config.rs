@@ -140,6 +140,9 @@ pub struct ServiceConfig {
     /// ([`crate::vocab::POSTGRES_EXTENSIONS`]).
     #[serde(default)]
     pub extensions: Vec<String>,
+    /// Redis: set `false` for a cache that keeps nothing on disk and starts empty.
+    #[serde(default)]
+    pub persistence: Option<bool>,
     /// Postgres: copy-on-write branching for previews.
     #[serde(default)]
     pub branching: bool,

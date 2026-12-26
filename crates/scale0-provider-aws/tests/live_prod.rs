@@ -496,6 +496,7 @@ async fn scenario(
             session,
             &db,
             ResourceSpec::Store(StoreSpec {
+                persistent: true,
                 name: "main".into(),
                 kind: StoreKind::Postgres,
                 version: None,
@@ -683,6 +684,7 @@ fn branch_probe() -> Option<Vec<String>> {
 
 fn store(name: &str, seed: Option<String>, net: &ResourceKey) -> ResourceSpec {
     ResourceSpec::Store(StoreSpec {
+        persistent: true,
         name: name.into(),
         kind: StoreKind::Postgres,
         version: None,
