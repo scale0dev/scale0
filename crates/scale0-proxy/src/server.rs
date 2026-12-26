@@ -73,6 +73,8 @@ struct Inner {
     /// Names that belong to something that is not running and is not coming back by itself
     /// (a paused account): they answer with a page that says so, not with "unknown host".
     parked: arc_swap::ArcSwap<BTreeSet<String>>,
+    /// Names of something that is being moved: they answer that they are back shortly.
+    moving: arc_swap::ArcSwap<BTreeSet<String>>,
 }
 
 /// A bound on what forged `Host` headers can make the proxy remember.
@@ -100,6 +102,7 @@ impl Proxy {
                 tunnels: crate::dbtunnel::Tunnels::new(),
                 named: Mutex::default(),
                 parked: arc_swap::ArcSwap::from_pointee(BTreeSet::new()),
+                moving: arc_swap::ArcSwap::from_pointee(BTreeSet::new()),
             }),
         }
     }
@@ -117,6 +120,13 @@ impl Proxy {
     pub fn set_parked(&self, hosts: impl IntoIterator<Item = String>) {
         let set: BTreeSet<String> = hosts.into_iter().map(|h| h.to_ascii_lowercase()).collect();
         self.inner.parked.store(Arc::new(set));
+    }
+
+    /// The names that answer `503` with `Retry-After` because what serves them is being moved.
+    /// Replaces the previous set; a name that also has a route is served by the route.
+    pub fn set_moving(&self, hosts: impl IntoIterator<Item = String>) {
+        let set: BTreeSet<String> = hosts.into_iter().map(|h| h.to_ascii_lowercase()).collect();
+        self.inner.moving.store(Arc::new(set));
     }
 
     /// The live routing table.
@@ -157,6 +167,7 @@ impl Proxy {
             names.extend(self.inner.routes.load().host_names().map(String::from));
             // A paused name still needs a certificate, or the page could not be read.
             names.extend(self.inner.parked.load().iter().cloned());
+            names.extend(self.inner.moving.load().iter().cloned());
         }
         names.into_iter().collect()
     }
@@ -554,6 +565,12 @@ impl Proxy {
         let Some(service) = service else {
             if host
                 .as_deref()
+                .is_some_and(|h| self.inner.moving.load().contains(&h.to_ascii_lowercase()))
+            {
+                return moving_answer();
+            }
+            if host
+                .as_deref()
                 .is_some_and(|h| self.inner.parked.load().contains(&h.to_ascii_lowercase()))
             {
                 return paused_page();
@@ -708,6 +725,18 @@ fn finish(resp: Response<Incoming>, guard: crate::service::StreamGuard) -> Respo
 }
 
 /// What a visitor of a paused app sees. Not cached; search engines are told to come back later.
+/// Short, so that a client that obeys it is back soon after the move.
+fn moving_answer() -> Response<ProxyBody> {
+    let mut r = text(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "this app is being moved; try again shortly",
+    );
+    let headers = r.headers_mut();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::RETRY_AFTER, HeaderValue::from_static("15"));
+    r
+}
+
 fn paused_page() -> Response<ProxyBody> {
     const PAGE: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\"><title>This app is paused</title><style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#222}h1{font-size:1.4rem}p{line-height:1.5;color:#555}</style></head><body><h1>This app is paused</h1><p>Its owner's account is paused, so the app is not running right now. If this is your app, open your dashboard to see why and how to bring it back.</p></body></html>";
     let mut r = Response::new(full(PAGE));

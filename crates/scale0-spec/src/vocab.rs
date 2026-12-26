@@ -172,9 +172,14 @@ pub enum Trigger {
     Manual,
 }
 
-/// Postgres extensions that ship with the server image (contrib) and are safe to enable for a
-/// tenant. Anything else is refused with the reason that it is not vetted.
-pub const POSTGRES_EXTENSIONS: [&str; 12] = [
+/// The extensions that do not ship with the server image: a database that asks for one is made
+/// from an image with them added. Which kind a database is is fixed when it is created.
+pub const POSTGRES_ADDED_EXTENSIONS: [&str; 3] = ["pg_cron", "postgis", "vector"];
+
+/// Postgres extensions that are safe to enable for a tenant: those that ship with the server
+/// image (contrib) and [`POSTGRES_ADDED_EXTENSIONS`]. Anything else is refused with the reason
+/// that it is not vetted.
+pub const POSTGRES_EXTENSIONS: [&str; 15] = [
     "btree_gin",
     "btree_gist",
     "citext",
@@ -182,11 +187,14 @@ pub const POSTGRES_EXTENSIONS: [&str; 12] = [
     "hstore",
     "intarray",
     "ltree",
+    "pg_cron",
     "pg_trgm",
     "pgcrypto",
+    "postgis",
     "tablefunc",
     "unaccent",
     "uuid-ossp",
+    "vector",
 ];
 
 /// Postgres major versions offered.

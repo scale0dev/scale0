@@ -376,3 +376,23 @@ async fn rt021_requests_are_counted_per_service() {
         .map(|s| s.requests);
     assert_eq!(web, Some(3));
 }
+
+#[tokio::test]
+async fn rt020_a_moving_name_says_when_to_try_again() {
+    let h = Harness::new(ProxyConfig::default()).await;
+    h.proxy.set_moving(["Moving.Example.Test".to_string()]);
+    let (status, headers, _) = h
+        .request("POST", "moving.example.test", "/orders", &[], vec![])
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(
+        headers
+            .iter()
+            .any(|(k, v)| k.as_str() == "retry-after" && v == "15")
+    );
+    h.proxy.set_moving(Vec::new());
+    let (status, ..) = h
+        .request("GET", "moving.example.test", "/", &[], vec![])
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
