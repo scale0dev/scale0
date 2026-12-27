@@ -11,6 +11,7 @@ use scale0_proxy::tls::{AcmeConfig, DirCertStore, SniResolver};
 use scale0_proxy::{Proxy, ProxyConfig, Route, RouteSet, ServiceDef};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_util::sync::CancellationToken;
@@ -104,6 +105,17 @@ async fn dom004_only_names_that_reach_the_host_are_ordered() {
     // And it is not asked again at once.
     auto.pass(&proxy, &mut due).await;
     assert_eq!(never.0.lock().unwrap().len(), proxy.named_hosts().len());
+
+    // However long it has failed to lead here, it is asked again within a minute.
+    for (at, wait) in due.values_mut() {
+        (*at, *wait) = (tokio::time::Instant::now(), Duration::from_secs(3600));
+    }
+    auto.pass(&proxy, &mut due).await;
+    let soon = tokio::time::Instant::now() + Duration::from_secs(60);
+    assert!(
+        due.values()
+            .all(|(at, wait)| *at <= soon && wait.as_secs() <= 60)
+    );
 
     // The probe recognises this proxy, and only this proxy.
     assert!(SelfProbe.reaches(&addr.to_string(), &proxy).await);

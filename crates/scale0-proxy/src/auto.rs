@@ -63,6 +63,9 @@ pub struct AutoTls {
 const RECHECK: Duration = Duration::from_secs(12 * 3600);
 const FIRST_RETRY: Duration = Duration::from_secs(20);
 const MAX_RETRY: Duration = Duration::from_secs(3600);
+/// A name that does not lead here yet costs the CA nothing to ask about, and it is usually DNS
+/// still spreading: look again soon.
+const MAX_UNREACHABLE_RETRY: Duration = Duration::from_secs(60);
 
 impl AutoTls {
     /// One pass over `names`. `due` remembers when each name is looked at next.
@@ -75,8 +78,8 @@ impl AutoTls {
             };
             // A stored certificate needs no proof; a new one does.
             let stored = self.store.load(&name).await.ok().flatten().is_some();
-            let result = if stored || self.reachable.reaches(&name, proxy).await {
-                ensure_certificate(
+            let (result, longest) = if stored || self.reachable.reaches(&name, proxy).await {
+                let ordered = ensure_certificate(
                     &self.acme,
                     &name,
                     self.store.as_ref(),
@@ -85,15 +88,18 @@ impl AutoTls {
                 )
                 .await
                 .map(drop)
-                .map_err(|e| e.to_string())
+                .map_err(|e| e.to_string());
+                (ordered, MAX_RETRY)
             } else {
-                Err("the name does not reach this host yet".to_string())
+                let error = "the name does not reach this host yet".to_string();
+                (Err(error), MAX_UNREACHABLE_RETRY)
             };
             let next = match result {
                 Ok(()) => (Instant::now() + RECHECK, FIRST_RETRY),
                 Err(error) => {
                     tracing::warn!(%name, %error, "no certificate yet");
-                    (Instant::now() + wait, (wait * 2).min(MAX_RETRY))
+                    let wait = wait.min(longest);
+                    (Instant::now() + wait, (wait * 2).min(longest))
                 }
             };
             due.insert(name, next);
