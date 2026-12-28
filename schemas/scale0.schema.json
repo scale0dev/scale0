@@ -371,6 +371,11 @@
             "null"
           ]
         },
+        "read_replica": {
+          "default": false,
+          "description": "Postgres with a standby: the standby also answers reads, under `<name>-ro`.",
+          "type": "boolean"
+        },
         "release": {
           "default": null,
           "description": "A command to run to completion, with this service's image and environment, before a new\nversion replaces the running one (migrations). If it fails the deploy stops and the\nrunning version stays. It must be safe to run more than once.",
@@ -426,6 +431,11 @@
             "boolean",
             "null"
           ]
+        },
+        "standby": {
+          "default": false,
+          "description": "Postgres: keep a second copy on another host that takes over when the first one's host\nstops. It is a second database and counts against the plan like one. Only where the\ndatabase runs on a fleet of hosts.",
+          "type": "boolean"
         },
         "storage": {
           "default": null,

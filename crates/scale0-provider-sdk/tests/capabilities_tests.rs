@@ -44,6 +44,8 @@ fn workload(model: ComputeModel) -> WorkloadSpec {
 fn store(on_host: bool, branching: bool) -> StoreSpec {
     StoreSpec {
         persistent: true,
+        standby: false,
+        read_replica: false,
         name: "db".into(),
         kind: StoreKind::Postgres,
         version: None,

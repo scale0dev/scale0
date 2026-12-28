@@ -241,6 +241,12 @@ pub struct StoreSpec {
     /// False for a cache that keeps nothing on disk.
     #[serde(default = "kept", skip_serializing_if = "is_kept")]
     pub persistent: bool,
+    /// A second copy on another host, promoted when the first one's host stops.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub standby: bool,
+    /// The standby also answers reads, under `<name>-ro`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_replica: bool,
     /// The restore point a new database starts from. Used only when it is created.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed_from: Option<String>,

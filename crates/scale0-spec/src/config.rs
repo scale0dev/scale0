@@ -143,6 +143,14 @@ pub struct ServiceConfig {
     /// Redis: set `false` for a cache that keeps nothing on disk and starts empty.
     #[serde(default)]
     pub persistence: Option<bool>,
+    /// Postgres: keep a second copy on another host that takes over when the first one's host
+    /// stops. It is a second database and counts against the plan like one. Only where the
+    /// database runs on a fleet of hosts.
+    #[serde(default)]
+    pub standby: bool,
+    /// Postgres with a standby: the standby also answers reads, under `<name>-ro`.
+    #[serde(default)]
+    pub read_replica: bool,
     /// Postgres: copy-on-write branching for previews.
     #[serde(default)]
     pub branching: bool,

@@ -375,6 +375,18 @@ fn validation_rules_table() {
             IssueCode::Missing,
         ),
         (
+            "standby on redis",
+            minimal("[services.redis]\nstandby = true\n"),
+            "services.redis.standby",
+            IssueCode::Conflict,
+        ),
+        (
+            "read replica without a standby",
+            minimal("[services.postgres]\nread_replica = true\n"),
+            "services.postgres.read_replica",
+            IssueCode::Conflict,
+        ),
+        (
             "schedule on container",
             minimal("[services.api]\nimage = \"x\"\nschedule = \"0 2 * * *\"\n"),
             "services.api.schedule",

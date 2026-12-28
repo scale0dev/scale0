@@ -344,6 +344,20 @@ fn validate_store(
             "expected a size like `20GB`",
         );
     }
+    if svc.standby && store != StoreKind::Postgres {
+        c.add(
+            format!("{path}.standby"),
+            IssueCode::Conflict,
+            "only valid for postgres",
+        );
+    }
+    if svc.read_replica && !svc.standby {
+        c.add(
+            format!("{path}.read_replica"),
+            IssueCode::Conflict,
+            "needs `standby = true`",
+        );
+    }
     if svc.persistence.is_some() && store != StoreKind::Redis {
         c.add(
             format!("{path}.persistence"),
@@ -472,6 +486,8 @@ fn validate_workload(path: &str, svc: &ServiceConfig, kind: ServiceKind, c: &mut
         ("branching", svc.branching),
         ("extensions", !svc.extensions.is_empty()),
         ("persistence", svc.persistence.is_some()),
+        ("standby", svc.standby),
+        ("read_replica", svc.read_replica),
         ("shared", svc.shared),
         ("enabled", svc.enabled.is_some()),
         ("provider", svc.provider.is_some()),

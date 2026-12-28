@@ -212,6 +212,8 @@ pub fn expand(
                 queue_backend: s.queue_backend,
                 bucket: s.bucket.clone(),
                 persistent: s.persistent,
+                standby: s.standby,
+                read_replica: s.read_replica,
                 seed_from: s.seed_from.clone(),
                 placement,
                 network: net_key.clone(),
