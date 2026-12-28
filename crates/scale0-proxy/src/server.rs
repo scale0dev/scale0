@@ -66,6 +66,7 @@ struct Inner {
     config: ProxyConfig,
     client: Client<HttpConnector, ProxyBody>,
     challenges: ChallengeStore,
+    elsewhere: std::sync::OnceLock<Arc<dyn crate::tls::ChallengeSource>>,
     db: crate::dbroute::DbRoutes,
     tunnels: crate::dbtunnel::Tunnels,
     /// Hosts served through a suffix rule, for certificate issuance.
@@ -98,6 +99,7 @@ impl Proxy {
                 config,
                 client,
                 challenges: ChallengeStore::default(),
+                elsewhere: std::sync::OnceLock::new(),
                 db: crate::dbroute::DbRoutes::new(),
                 tunnels: crate::dbtunnel::Tunnels::new(),
                 named: Mutex::default(),
@@ -145,6 +147,11 @@ impl Proxy {
     #[must_use]
     pub fn tunnels(&self) -> &crate::dbtunnel::Tunnels {
         &self.inner.tunnels
+    }
+
+    /// Asked for a challenge this proxy did not publish. Set once.
+    pub fn set_challenge_source(&self, source: Arc<dyn crate::tls::ChallengeSource>) {
+        let _ = self.inner.elsewhere.set(source);
     }
 
     /// HTTP-01 tokens answered on `/.well-known/acme-challenge/`.
@@ -526,7 +533,18 @@ impl Proxy {
             .path()
             .strip_prefix("/.well-known/acme-challenge/")
         {
-            return match self.inner.challenges.get(token) {
+            let mut found = self.inner.challenges.get(token);
+            // A token is base64url; nothing else is passed on.
+            if found.is_none()
+                && token.len() <= 256
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                && let Some(source) = self.inner.elsewhere.get()
+            {
+                found = source.challenge(token).await;
+            }
+            return match found {
                 Some(auth) => text(StatusCode::OK, auth),
                 None => text(StatusCode::NOT_FOUND, "not found"),
             };

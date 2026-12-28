@@ -166,6 +166,40 @@ async fn http01_tokens_are_answered_on_the_challenge_path() {
     cancel.cancel();
 }
 
+struct Elsewhere;
+
+#[async_trait::async_trait]
+impl scale0_proxy::tls::ChallengeSource for Elsewhere {
+    async fn challenge(&self, token: &str) -> Option<String> {
+        (token == "far").then(|| "far.keyauth".to_string())
+    }
+}
+
+#[tokio::test]
+async fn a_token_published_elsewhere_is_asked_for_there() {
+    let up = spawn_upstream().await;
+    let proxy = Proxy::new(FakeWaker::new(up), ProxyConfig::default());
+    proxy.set_challenge_source(std::sync::Arc::new(Elsewhere));
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = l.local_addr().unwrap();
+    let cancel = CancellationToken::new();
+    let (p, c) = (proxy.clone(), cancel.clone());
+    tokio::spawn(async move { p.serve(l, false, c).await });
+    let ask = async |token: &str| {
+        let mut s = TcpStream::connect(addr).await.unwrap();
+        let request = format!(
+            "GET /.well-known/acme-challenge/{token} HTTP/1.1\r\nHost: anything\r\nConnection: close\r\n\r\n"
+        );
+        s.write_all(request.as_bytes()).await.unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).await.unwrap();
+        out
+    };
+    assert_eq!(body_of(&ask("far").await), "far.keyauth");
+    assert!(ask("unknown").await.starts_with("HTTP/1.1 404"));
+    cancel.cancel();
+}
+
 #[tokio::test]
 async fn acme_issues_via_pebble_the_proxy_serves_it_and_restart_reuses_the_cache() {
     let _pebble = PebbleContainer::start();

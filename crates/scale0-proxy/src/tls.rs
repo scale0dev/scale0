@@ -44,13 +44,22 @@ impl ChallengeStore {
             .remove(token);
     }
 
-    pub(crate) fn get(&self, token: &str) -> Option<String> {
+    /// The key authorization published for `token`.
+    #[must_use]
+    pub fn get(&self, token: &str) -> Option<String> {
         self.tokens
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(token)
             .cloned()
     }
+}
+
+/// Where else to look for the answer to a challenge: another proxy that serves the same names
+/// may be the one that asked for the certificate.
+#[async_trait::async_trait]
+pub trait ChallengeSource: Send + Sync {
+    async fn challenge(&self, token: &str) -> Option<String>;
 }
 
 /// TLS and ACME failures. Messages never contain key material.
