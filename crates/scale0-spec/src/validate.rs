@@ -350,6 +350,12 @@ fn validate_store(
             IssueCode::Conflict,
             "only valid for postgres",
         );
+    } else if svc.standby && cfg.provider != "scale0" {
+        c.add(
+            format!("{path}.standby"),
+            IssueCode::Conflict,
+            "only `provider = \"scale0\"` runs a standby; on others it would be ignored",
+        );
     }
     if svc.read_replica && !svc.standby {
         c.add(

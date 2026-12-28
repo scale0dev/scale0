@@ -381,6 +381,12 @@ fn validation_rules_table() {
             IssueCode::Conflict,
         ),
         (
+            "standby where no provider would run one",
+            minimal("[services.postgres]\nstandby = true\n"),
+            "services.postgres.standby",
+            IssueCode::Conflict,
+        ),
+        (
             "read replica without a standby",
             minimal("[services.postgres]\nread_replica = true\n"),
             "services.postgres.read_replica",
