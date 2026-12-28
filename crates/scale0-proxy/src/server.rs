@@ -78,6 +78,9 @@ struct Inner {
     moving: arc_swap::ArcSwap<BTreeSet<String>>,
 }
 
+/// An upstream on the same host or the next one answers far sooner than this.
+const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A bound on what forged `Host` headers can make the proxy remember.
 const MAX_NAMED_HOSTS: usize = 16;
 
@@ -92,6 +95,8 @@ impl Proxy {
     pub fn new(waker: Arc<dyn Waker>, config: ProxyConfig) -> Self {
         let mut connector = HttpConnector::new();
         connector.set_nodelay(true);
+        // A copy on a host that has stopped is given up on, and another asked (FLT-042).
+        connector.set_connect_timeout(Some(CONNECT_TIMEOUT));
         let client = Client::builder(TokioExecutor::new()).build(connector);
         Self {
             inner: Arc::new(Inner {

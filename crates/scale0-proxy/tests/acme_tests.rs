@@ -176,7 +176,7 @@ impl scale0_proxy::tls::ChallengeSource for Elsewhere {
 }
 
 #[tokio::test]
-async fn a_token_published_elsewhere_is_asked_for_there() {
+async fn flt042_a_token_published_elsewhere_is_asked_for_there() {
     let up = spawn_upstream().await;
     let proxy = Proxy::new(FakeWaker::new(up), ProxyConfig::default());
     proxy.set_challenge_source(std::sync::Arc::new(Elsewhere));
