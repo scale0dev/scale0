@@ -721,6 +721,51 @@ pub async fn metrics(reference: &str) -> Result<Success, CliError> {
     Ok(Success::new(v, human.trim_end().to_string()))
 }
 
+/// Which host runs each copy of a hosted stack, and how its standby databases are doing.
+///
+/// # Errors
+/// The session, the stack reference or the request failed.
+pub async fn whereabouts(reference: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let v = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/placements"),
+            None,
+        )
+        .await?;
+    let mut human = String::new();
+    for p in v.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let text = |k: &str| p[k].as_str().unwrap_or("?").to_string();
+        let _ = write!(
+            human,
+            "{:<16} {:<9} {:<8} {} ({}){}",
+            text("name"),
+            text("kind"),
+            text("role"),
+            text("host"),
+            text("zone"),
+            if p["healthy"].as_bool() == Some(false) {
+                "  not answering"
+            } else {
+                ""
+            },
+        );
+        if let Some(state) = p["standby_state"].as_str() {
+            let _ = write!(human, "  {}", state.replace('_', " "));
+        }
+        if let Some(lag) = p["lag_seconds"].as_i64() {
+            let _ = write!(human, ", {lag} s behind");
+        }
+        human.push('\n');
+    }
+    if human.is_empty() {
+        human = format!("{name}: nothing is placed on a host.");
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}
+
 /// The builds of a hosted stack's repository: the directory, how each ended, and the last lines
 /// of what a failed one wrote.
 ///

@@ -162,6 +162,8 @@ pub enum RemoteAction {
     },
     /// Show what each service and database of a hosted stack uses now.
     Metrics { stack: String },
+    /// Show which host runs each copy of a hosted stack, and how its standby databases are doing.
+    Where { stack: String },
     /// Show the builds of a hosted stack's repository and the end of what each wrote.
     Builds { stack: String },
     /// List the restore points of a hosted stack's databases.
