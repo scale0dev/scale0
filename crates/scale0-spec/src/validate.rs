@@ -276,6 +276,7 @@ fn workload_only_fields(svc: &ServiceConfig) -> Vec<&'static str> {
 }
 
 fn validate_service(cfg: &StackConfig, name: &str, svc: &ServiceConfig, c: &mut Collector) {
+    validate_solo(cfg, &format!("services.{name}"), svc, c);
     let path = format!("services.{name}");
     if !is_service_name(name) {
         c.add(
@@ -298,6 +299,35 @@ fn is_service_name(s: &str) -> bool {
         && s.starts_with(|ch: char| ch.is_ascii_lowercase())
         && s.chars()
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-' || ch == '_')
+}
+
+/// Where a dedicated server is named: only the hosted platform has them.
+fn validate_solo(cfg: &StackConfig, path: &str, svc: &ServiceConfig, c: &mut Collector) {
+    let Some(server) = &svc.solo else { return };
+    if cfg.provider != "scale0" {
+        c.add(
+            format!("{path}.solo"),
+            IssueCode::Conflict,
+            "only `provider = \"scale0\"` has dedicated servers; on others it would be ignored",
+        );
+    }
+    if !is_server_name(server) {
+        c.add(
+            format!("{path}.solo"),
+            IssueCode::InvalidFormat,
+            "a server name is 1 to 32 lowercase letters, digits and hyphens, starting with a letter",
+        );
+    }
+}
+
+/// Whether `name` can be the name of a dedicated server.
+#[must_use]
+pub fn is_server_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 fn validate_store(
@@ -356,6 +386,22 @@ fn validate_store(
             IssueCode::Conflict,
             "only `provider = \"scale0\"` runs a standby; on others it would be ignored",
         );
+    }
+    if svc.solo.is_some() {
+        if !matches!(store, StoreKind::Postgres | StoreKind::Redis) {
+            c.add(
+                format!("{path}.solo"),
+                IssueCode::Conflict,
+                "only a service, a postgres or a redis can be placed on a server of your own",
+            );
+        }
+        if svc.standby {
+            c.add(
+                format!("{path}.solo"),
+                IssueCode::Conflict,
+                "a database with a standby cannot yet be placed on a server of your own",
+            );
+        }
     }
     if svc.read_replica && !svc.standby {
         c.add(

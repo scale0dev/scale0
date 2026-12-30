@@ -20,6 +20,7 @@ pub use resolved::{
     DEFAULT_ENV, DEFAULT_GPU_IDLE_TIMEOUT_SECS, DEFAULT_IDLE_TIMEOUT_SECS, ResolvedNetwork,
     ResolvedStack, Store, Volume, Workload, WorkloadKind,
 };
+pub use validate::is_server_name;
 pub use vocab::{
     ComputeModel, GpuTier, MachineSize, QueueBackend, ServiceKind, StackMode, StoreKind, Trigger,
 };

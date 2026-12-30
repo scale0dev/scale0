@@ -213,6 +213,7 @@ pub fn expand(
                 bucket: s.bucket.clone(),
                 persistent: s.persistent,
                 standby: s.standby,
+                solo: s.solo.clone(),
                 read_replica: s.read_replica,
                 seed_from: s.seed_from.clone(),
                 placement,
@@ -315,6 +316,7 @@ pub fn expand(
         out.insert(
             wkey.clone(),
             ResourceSpec::Workload(WorkloadSpec {
+                solo: w.solo.clone(),
                 name: name.clone(),
                 kind: w.kind,
                 compute_model: model,

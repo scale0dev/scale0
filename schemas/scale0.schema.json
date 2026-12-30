@@ -424,6 +424,14 @@
           "default": null,
           "description": "Portable machine size."
         },
+        "solo": {
+          "default": null,
+          "description": "Run on a dedicated server of your account, by its name, instead of shared hosts. A\nservice, a Postgres or a Redis; only where the provider offers such servers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "spot": {
           "default": null,
           "description": "Prefer discounted interruptible capacity.",

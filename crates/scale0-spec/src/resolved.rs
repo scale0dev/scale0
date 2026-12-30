@@ -92,6 +92,9 @@ pub struct Workload {
     pub schedule: Option<String>,
     pub env: BTreeMap<String, EnvEntry>,
     pub volumes: Vec<Volume>,
+    /// The dedicated server it runs on; `None` runs on shared hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<String>,
 }
 
 /// A backing store with all defaults applied.
@@ -121,6 +124,9 @@ pub struct Store {
     /// the control plane, never by the config.
     #[serde(default)]
     pub seed_from: Option<String>,
+    /// The dedicated server it runs on; `None` runs on shared hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<String>,
 }
 
 fn kept() -> bool {
@@ -192,6 +198,7 @@ impl StackConfig {
                         standby: svc.standby,
                         read_replica: svc.read_replica,
                         seed_from: None,
+                        solo: svc.solo.clone(),
                     },
                 );
                 continue;
@@ -255,6 +262,7 @@ impl StackConfig {
                     schedule: svc.schedule.clone(),
                     env: svc.env.clone(),
                     volumes: svc.volumes.iter().map(to_volume).collect(),
+                    solo: svc.solo.clone(),
                 },
             );
         }

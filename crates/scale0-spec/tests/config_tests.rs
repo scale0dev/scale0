@@ -661,3 +661,38 @@ fn flt024_redis_versions_are_the_ones_offered() {
         IssueCode::OutOfRange,
     );
 }
+
+#[test]
+fn sol001_a_service_and_a_database_each_name_their_own_server() {
+    let text = r#"
+name = "shop"
+provider = "scale0"
+
+[services.web]
+image = "nginx"
+port = 80
+solo = "apps-1"
+
+[services.postgres]
+solo = "data-1"
+
+[services.redis]
+"#;
+    let stack = scale0_spec::parse_config(text)
+        .and_then(|c| c.resolve(scale0_spec::DEFAULT_ENV))
+        .expect("valid");
+    assert_eq!(stack.workloads["web"].solo.as_deref(), Some("apps-1"));
+    assert_eq!(stack.stores["postgres"].solo.as_deref(), Some("data-1"));
+    assert_eq!(stack.stores["redis"].solo, None);
+
+    for (from, to) in [
+        ("provider = \"scale0\"", "provider = \"aws\""),
+        ("solo = \"data-1\"", "solo = \"Data 1\""),
+        ("solo = \"data-1\"", "solo = \"data-1\"\nstandby = true"),
+    ] {
+        assert!(
+            scale0_spec::parse_config(&text.replace(from, to)).is_err(),
+            "{to}"
+        );
+    }
+}

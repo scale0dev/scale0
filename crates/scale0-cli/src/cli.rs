@@ -134,6 +134,22 @@ pub enum DbAction {
     },
 }
 
+/// Solo servers. One is billed for as long as it exists.
+#[derive(Debug, Subcommand)]
+pub enum SoloAction {
+    /// List your Solo servers, with the memory each has free.
+    List,
+    /// Buy a Solo server. Needs a paid plan and a signed-in, verified account.
+    Create {
+        name: String,
+        /// Memory in GiB: 8, 16 or 32.
+        #[arg(long)]
+        size: u32,
+    },
+    /// Return a Solo server that nothing is placed on.
+    Remove { name: String },
+}
+
 /// Hosted operations. A stack is `<project>/<env>` or its id.
 #[derive(Debug, Subcommand)]
 pub enum RemoteAction {
@@ -150,6 +166,19 @@ pub enum RemoteAction {
     },
     /// Show requests that waited for room, and how each ended.
     Waitlist,
+    /// Servers that serve your organization only.
+    Solo {
+        #[command(subcommand)]
+        action: SoloAction,
+    },
+    /// Choose where a service or database runs: a Solo server, or `shared`.
+    Place {
+        stack: String,
+        /// The service's or database's name in the config.
+        service: String,
+        /// A Solo server's name, or `shared`.
+        server: String,
+    },
     /// Show the last lines a hosted service wrote.
     Logs {
         stack: String,

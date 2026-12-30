@@ -11,6 +11,7 @@ fn net_key() -> ResourceKey {
 
 fn workload(model: ComputeModel) -> WorkloadSpec {
     WorkloadSpec {
+        solo: None,
         name: "api".into(),
         kind: WorkloadKind::Container,
         compute_model: model,
@@ -43,6 +44,7 @@ fn workload(model: ComputeModel) -> WorkloadSpec {
 
 fn store(on_host: bool, branching: bool) -> StoreSpec {
     StoreSpec {
+        solo: None,
         persistent: true,
         standby: false,
         read_replica: false,

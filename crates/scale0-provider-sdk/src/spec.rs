@@ -211,6 +211,9 @@ pub struct WorkloadSpec {
     pub registry: Option<ResourceKey>,
     /// Stores whose connection details are injected into this workload.
     pub consumes: Vec<ResourceKey>,
+    /// The dedicated server it runs on; `None` runs on shared hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<String>,
 }
 
 /// Where a store runs.
@@ -252,6 +255,9 @@ pub struct StoreSpec {
     pub seed_from: Option<String>,
     pub placement: StorePlacement,
     pub network: ResourceKey,
+    /// The dedicated server it runs on; `None` runs on shared hosts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub solo: Option<String>,
 }
 
 fn kept() -> bool {

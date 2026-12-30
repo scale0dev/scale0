@@ -13,7 +13,7 @@ mod runtime;
 mod wiring;
 
 use clap::Parser;
-use cli::{Cli, Command, DbAction, RemoteAction};
+use cli::{Cli, Command, DbAction, RemoteAction, SoloAction};
 use output::{CliError, Success, emit};
 use std::process::ExitCode;
 
@@ -65,6 +65,16 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
                 remote::down(&stack, confirm.as_deref(), g.quiet).await
             }
             RemoteAction::Waitlist => remote::waitlist().await,
+            RemoteAction::Solo { action } => match action {
+                SoloAction::List => remote::solo_list().await,
+                SoloAction::Create { name, size } => remote::solo_create(&name, size).await,
+                SoloAction::Remove { name } => remote::solo_remove(&name).await,
+            },
+            RemoteAction::Place {
+                stack,
+                service,
+                server,
+            } => remote::place(&stack, &service, &server).await,
             RemoteAction::Logs {
                 stack,
                 service,

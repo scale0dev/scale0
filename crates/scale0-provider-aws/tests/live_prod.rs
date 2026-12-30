@@ -29,6 +29,7 @@ fn key(kind: ResourceKind, name: &str) -> ResourceKey {
 
 fn workload(name: &str, image: &str, port: Option<u16>) -> WorkloadSpec {
     WorkloadSpec {
+        solo: None,
         name: name.into(),
         kind: if port.is_some() {
             WorkloadKind::Container
@@ -496,6 +497,7 @@ async fn scenario(
             session,
             &db,
             ResourceSpec::Store(StoreSpec {
+                solo: None,
                 persistent: true,
                 standby: false,
                 read_replica: false,
@@ -686,6 +688,7 @@ fn branch_probe() -> Option<Vec<String>> {
 
 fn store(name: &str, seed: Option<String>, net: &ResourceKey) -> ResourceSpec {
     ResourceSpec::Store(StoreSpec {
+        solo: None,
         persistent: true,
         standby: false,
         read_replica: false,

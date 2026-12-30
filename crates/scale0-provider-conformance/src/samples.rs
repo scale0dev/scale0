@@ -56,6 +56,7 @@ pub fn host() -> HostSpec {
 #[must_use]
 pub fn store(name: &str, kind: StoreKind, placement: StorePlacement) -> StoreSpec {
     StoreSpec {
+        solo: None,
         persistent: true,
         standby: false,
         read_replica: false,
@@ -79,6 +80,7 @@ pub fn store(name: &str, kind: StoreKind, placement: StorePlacement) -> StoreSpe
 #[must_use]
 pub fn workload(name: &str, model: ComputeModel) -> WorkloadSpec {
     WorkloadSpec {
+        solo: None,
         name: name.into(),
         kind: WorkloadKind::Container,
         compute_model: model,

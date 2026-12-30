@@ -828,6 +828,105 @@ pub async fn logs(reference: &str, service: Option<&str>, lines: u32) -> Result<
     Ok(Success::new(v, human.trim_end().to_string()))
 }
 
+/// The organization's Solo servers.
+pub async fn solo_list() -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let v = s
+        .call(reqwest::Method::GET, "/v1/solo-servers", None)
+        .await?;
+    let mut human = String::new();
+    for server in v.as_array().map(Vec::as_slice).unwrap_or_default() {
+        let number = |k: &str| server[k].as_u64().unwrap_or(0);
+        let _ = writeln!(
+            human,
+            "{:<20} {:>2} GiB  ${}/month  {}  {} MiB free",
+            server["name"].as_str().unwrap_or("?"),
+            number("gib"),
+            number("monthly_cents") / 100,
+            if server["ready"] == true {
+                "ready"
+            } else {
+                "starting"
+            },
+            number("free_mib"),
+        );
+    }
+    if human.is_empty() {
+        human = "You have no Solo servers.".into();
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}
+
+/// Buys a Solo server.
+pub async fn solo_create(name: &str, gib: u32) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let v = s
+        .call(
+            reqwest::Method::POST,
+            "/v1/solo-servers",
+            Some(json!({ "name": name, "gib": gib })),
+        )
+        .await?;
+    let human = format!(
+        "Server `{name}` ({gib} GiB) ordered at ${}/month. It takes a few minutes to start. \
+         Put a service on it with `scale0 remote place <stack> <service> {name}`.",
+        v["monthly_cents"].as_u64().unwrap_or(0) / 100
+    );
+    Ok(Success::new(v, human))
+}
+
+/// Returns a Solo server by name.
+pub async fn solo_remove(name: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let v = s
+        .call(reqwest::Method::GET, "/v1/solo-servers", None)
+        .await?;
+    let id = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|server| server["name"] == name)
+        .and_then(|server| server["id"].as_str())
+        .ok_or_else(|| {
+            CliError::new(
+                "not_found",
+                crate::output::EXIT_USAGE,
+                format!("you have no server called `{name}`"),
+            )
+        })?;
+    s.call(
+        reqwest::Method::DELETE,
+        &format!("/v1/solo-servers/{id}"),
+        None,
+    )
+    .await?;
+    Ok(Success::new(
+        json!({ "removed": name }),
+        format!("Server `{name}` returned. Billing for it has stopped."),
+    ))
+}
+
+/// Writes where a service runs into the stack's config; the next deploy moves it.
+pub async fn place(reference: &str, service: &str, server: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let server = (server != "shared").then_some(server);
+    s.call(
+        reqwest::Method::PUT,
+        &format!("/v1/stacks/{id}/placement"),
+        Some(json!({ "service": service, "server": server })),
+    )
+    .await?;
+    let target = server.unwrap_or("the shared fleet");
+    Ok(Success::new(
+        json!({ "stack": id, "service": service, "server": server }),
+        format!(
+            "`{service}` is set to run on {target}. Apply it with `scale0 remote up {name}`; a \
+             database is then moved, with the environment's services stopped meanwhile."
+        ),
+    ))
+}
+
 /// Requests the fleet had no room for, with the reason and how each ended.
 pub async fn waitlist() -> Result<Success, CliError> {
     let s = Session::open().await?;

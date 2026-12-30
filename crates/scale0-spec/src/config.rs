@@ -166,6 +166,10 @@ pub struct ServiceConfig {
     /// Storage: bucket name.
     #[serde(default)]
     pub bucket: Option<String>,
+    /// Run on a dedicated server of your account, by its name, instead of shared hosts. A
+    /// service, a Postgres or a Redis; only where the provider offers such servers.
+    #[serde(default)]
+    pub solo: Option<String>,
 }
 
 /// `[services.<name>.scaling]`
