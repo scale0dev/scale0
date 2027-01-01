@@ -164,6 +164,29 @@ pub enum RemoteAction {
         #[arg(long)]
         confirm: Option<String>,
     },
+    /// Show what the config saved for a hosted stack would cost a month.
+    Price { stack: String },
+    /// Show what this month has used and costs so far.
+    Usage,
+    /// Show or change the spend cap. At the cap, apps stop; databases keep running and are
+    /// still billed.
+    Cap {
+        /// US dollars a month.
+        #[arg(long, conflicts_with_all = ["default", "off"])]
+        amount: Option<u32>,
+        /// Return to the default amount.
+        #[arg(long, conflicts_with = "off")]
+        default: bool,
+        /// Turn the cap off: nothing is stopped, whatever the month costs.
+        #[arg(long)]
+        off: bool,
+        /// Turn the cap on again.
+        #[arg(long, conflicts_with = "off")]
+        on: bool,
+        /// The order environments stop in, e.g. `preview,staging,production`.
+        #[arg(long, value_delimiter = ',')]
+        order: Vec<String>,
+    },
     /// Show requests that waited for room, and how each ended.
     Waitlist,
     /// Servers that serve your organization only.

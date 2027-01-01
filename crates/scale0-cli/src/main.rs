@@ -64,6 +64,24 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
             RemoteAction::Down { stack, confirm } => {
                 remote::down(&stack, confirm.as_deref(), g.quiet).await
             }
+            RemoteAction::Price { stack } => remote::price(&stack).await,
+            RemoteAction::Usage => remote::usage().await,
+            RemoteAction::Cap {
+                amount,
+                default,
+                off,
+                on,
+                order,
+            } => {
+                remote::cap(remote::CapArgs {
+                    amount,
+                    default,
+                    off,
+                    on,
+                    order,
+                })
+                .await
+            }
             RemoteAction::Waitlist => remote::waitlist().await,
             RemoteAction::Solo { action } => match action {
                 SoloAction::List => remote::solo_list().await,

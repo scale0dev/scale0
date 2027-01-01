@@ -467,14 +467,211 @@ fn finish(op: &Value, what: &str) -> Result<Success, CliError> {
 
 /// `scale0 remote up <stack>`.
 pub async fn up(reference: &str, quiet: bool) -> Result<Success, CliError> {
+    use std::io::Write as _;
     let s = Session::open().await?;
     let (id, name) = resolve(&s, reference).await?;
+    // Said before anything is bought. A server without prices does not stop the deploy.
+    let price = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/price"),
+            None,
+        )
+        .await
+        .ok()
+        .filter(|p| p["billed"] == true);
+    if let Some(p) = price.as_ref().filter(|_| !quiet) {
+        let _ = writeln!(std::io::stderr(), "{}", price_summary(p));
+    }
     let acc = s
         .call(reqwest::Method::POST, &format!("/v1/stacks/{id}/up"), None)
         .await?;
     let op = acc["operation_id"].as_str().unwrap_or_default().to_string();
     let done = s.follow(&op, quiet).await?;
-    finish(&done, &format!("up {name}"))
+    let mut success = finish(&done, &format!("up {name}"))?;
+    if let Some(p) = price {
+        success.data["price"] = p;
+    }
+    Ok(success)
+}
+
+/// Millionths of a dollar as `$12.34`, rounded up.
+fn usd(v: &Value) -> String {
+    let cents = v.as_u64().unwrap_or(0).div_ceil(10_000);
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
+fn price_summary(p: &Value) -> String {
+    let mut out = format!(
+        "Price a month: likely {}, at most {}",
+        usd(&p["likely"]),
+        usd(&p["maximum"])
+    );
+    if p["current_maximum"].is_u64() && p["current_maximum"] != p["maximum"] {
+        let _ = write!(
+            out,
+            " (now: likely {}, at most {})",
+            usd(&p["current_likely"]),
+            usd(&p["current_maximum"])
+        );
+    }
+    out.push_str(". Traffic and builds beyond the plan are extra.");
+    out
+}
+
+/// `scale0 remote price <stack>`.
+pub async fn price(reference: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let p = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/stacks/{id}/price"),
+            None,
+        )
+        .await?;
+    if p["billed"] != true {
+        let human = format!("{name} runs in your own cloud account: scale0 does not bill it.");
+        return Ok(Success::new(p, human));
+    }
+    let mut human = String::new();
+    for l in p["lines"].as_array().map(Vec::as_slice).unwrap_or_default() {
+        let note = match (l["solo"].as_str(), l["sleeps"] == true) {
+            (Some(server), _) if l["kind"] != "solo" => format!("on {server}"),
+            (_, true) => format!("awake {}% of the time", l["awake_percent"]),
+            _ => String::new(),
+        };
+        let _ = writeln!(
+            human,
+            "{:<9} {:<20} {:<7} x{:<2} likely {:>9}  at most {:>9}  {note}",
+            l["kind"].as_str().unwrap_or("?"),
+            l["name"].as_str().unwrap_or("?"),
+            l["size"].as_str().unwrap_or("?"),
+            l["copies"],
+            usd(&l["likely"]),
+            usd(&l["maximum"]),
+        );
+    }
+    human.push_str(&price_summary(&p));
+    Ok(Success::new(p, human))
+}
+
+fn bill_text(bill: &Value) -> String {
+    let st = &bill["statement"];
+    if st.is_null() {
+        return "Nothing is billed here.".into();
+    }
+    let mut out = format!(
+        "Since {}: {} so far, about {} by the end of the month. Sleeping saved {}.\n",
+        st["month"].as_str().unwrap_or("?"),
+        usd(&st["bill"]),
+        usd(&st["forecast"]),
+        usd(&st["saved_by_sleeping"]),
+    );
+    for r in st["resources"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let _ = writeln!(
+            out,
+            "  {:<28} {:<20} {:<7} {:>7.1} h  {:>9}",
+            format!(
+                "{}/{}",
+                r["project"].as_str().unwrap_or("?"),
+                r["environment"].as_str().unwrap_or("?")
+            ),
+            r["resource"].as_str().unwrap_or("?"),
+            r["size"].as_str().unwrap_or("?"),
+            r["awake_secs"].as_f64().unwrap_or(0.0) / 3600.0,
+            usd(&r["cost"]),
+        );
+    }
+    for server in st["solo_servers"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let _ = writeln!(
+            out,
+            "  Solo server {:<37} {:>9}",
+            server["name"].as_str().unwrap_or("?"),
+            usd(&server["cost"])
+        );
+    }
+    let cap = &st["cap"];
+    if cap["enabled"] != true {
+        out.push_str("Spend cap: off.");
+    } else if cap["amount"].is_null() {
+        out.push_str("Spend cap: none set.");
+    } else {
+        let _ = write!(
+            out,
+            "Spend cap: {}{}, {}% used.",
+            usd(&cap["amount"]),
+            if cap["is_default"] == true {
+                " (default)"
+            } else {
+                ""
+            },
+            cap["percent"]
+        );
+        let stopped: Vec<&str> = cap["stopped"]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if !stopped.is_empty() {
+            let _ = write!(out, " Apps stopped in: {}.", stopped.join(", "));
+        }
+    }
+    out
+}
+
+/// `scale0 remote usage`.
+pub async fn usage() -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let v = s.call(reqwest::Method::GET, "/v1/usage/bill", None).await?;
+    let human = bill_text(&v);
+    Ok(Success::new(v, human))
+}
+
+/// What `scale0 remote cap` was asked.
+pub struct CapArgs {
+    pub amount: Option<u32>,
+    pub default: bool,
+    pub off: bool,
+    pub on: bool,
+    pub order: Vec<String>,
+}
+
+/// `scale0 remote cap`.
+pub async fn cap(args: CapArgs) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let mut body = serde_json::Map::new();
+    if let Some(dollars) = args.amount {
+        body.insert("amount_cents".into(), json!(u64::from(dollars) * 100));
+    }
+    if args.default {
+        body.insert("default".into(), json!(true));
+    }
+    if args.off || args.on {
+        body.insert("enabled".into(), json!(args.on));
+    }
+    if !args.order.is_empty() {
+        body.insert("order".into(), json!(args.order));
+    }
+    let v = if body.is_empty() {
+        s.call(reqwest::Method::GET, "/v1/usage/bill", None).await?
+    } else {
+        s.call(
+            reqwest::Method::PUT,
+            "/v1/spend-cap",
+            Some(Value::Object(body)),
+        )
+        .await?
+    };
+    let human = bill_text(&v);
+    Ok(Success::new(v, human))
 }
 
 /// `scale0 remote down <stack> --confirm <project/env>`.
