@@ -129,6 +129,42 @@ async fn rt005_failures_timeouts_and_oversized_bodies_never_hang() {
 }
 
 #[tokio::test]
+async fn tpl006_only_the_proxy_says_who_signed_in() {
+    let h = Harness::new(ProxyConfig::default()).await;
+    let spoofed = [("x-forwarded-user", "intruder")];
+    let (_, _, body) = h
+        .request("GET", "web.localhost", "/echo", &spoofed, vec![])
+        .await;
+    assert!(!body.contains("x-forwarded-user"), "{body}");
+
+    h.proxy
+        .set_passwords([("web".to_string(), "open sesame".to_string())].into());
+    let form = [("content-type", "application/x-www-form-urlencoded")];
+    let (_, headers, _) = h
+        .request(
+            "POST",
+            "web.localhost",
+            "/__scale0/sign-in",
+            &form,
+            b"next=%2F&password=open+sesame".to_vec(),
+        )
+        .await;
+    let cookie = headers["set-cookie"].to_str().unwrap();
+    let cookie = cookie.split(';').next().unwrap();
+    let (_, _, body) = h
+        .request(
+            "GET",
+            "web.localhost",
+            "/echo",
+            &[("cookie", cookie), ("x-forwarded-user", "intruder")],
+            vec![],
+        )
+        .await;
+    assert!(body.contains("x-forwarded-user: owner"), "{body}");
+    assert!(!body.contains("intruder"), "{body}");
+}
+
+#[tokio::test]
 async fn rt007_headers_are_rewritten_and_hop_by_hop_headers_stripped() {
     let h = Harness::new(ProxyConfig::default()).await;
     let (_, _, body) = h

@@ -621,6 +621,8 @@ impl Proxy {
             }
             return text(StatusCode::NOT_FOUND, "unknown host");
         };
+        let mut req = req;
+        req.headers_mut().remove(crate::gate::USER_HEADER);
         let password = self.inner.passwords.load().get(service.name()).cloned();
         let req = match password {
             Some(password) => {
@@ -635,7 +637,11 @@ impl Proxy {
                         .load(std::sync::atomic::Ordering::Relaxed),
                 };
                 match self.inner.gate.pass(visit, req).await {
-                    Ok(req) => req,
+                    Ok(mut req) => {
+                        req.headers_mut()
+                            .insert(crate::gate::USER_HEADER, HeaderValue::from_static("owner"));
+                        req
+                    }
                     Err(answer) => return answer,
                 }
             }

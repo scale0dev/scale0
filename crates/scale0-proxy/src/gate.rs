@@ -21,6 +21,10 @@ use tokio::time::Instant;
 /// Where the sign-in form is sent.
 pub const SIGN_IN_PATH: &str = "/__scale0/sign-in";
 const COOKIE: &str = "s0_gate";
+
+/// Says who the proxy let through: `owner` behind a password. A visitor's own copy of it is
+/// always removed, so an app may trust it (forward authentication).
+pub const USER_HEADER: &str = "x-forwarded-user";
 const LASTS: Duration = Duration::from_secs(30 * 24 * 3600);
 const MAX_FORM: usize = 4096;
 /// Wrong passwords one source may send in a window before it is told to wait.
