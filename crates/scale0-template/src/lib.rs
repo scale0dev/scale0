@@ -95,17 +95,20 @@ pub enum Need {
     Volume,
     AlwaysOn,
     Password,
+    /// The app is told its own address as `SCALE0_URL`.
+    PublicUrl,
     Udp,
     Smtp,
 }
 
 /// What the managed platform offers today.
-pub const MANAGED: [Need; 5] = [
+pub const MANAGED: [Need; 6] = [
     Need::Postgres,
     Need::Redis,
     Need::Volume,
     Need::AlwaysOn,
     Need::Password,
+    Need::PublicUrl,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,7 +201,12 @@ impl Manifest {
             .needs
             .iter()
             .filter(|n| !offered.contains(n))
-            .map(|n| format!("{n:?}").to_lowercase())
+            .map(|n| {
+                serde_json::to_value(n)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default()
+            })
             .collect();
         if unmet.is_empty() {
             Ok(())
@@ -287,7 +295,9 @@ fn without_empty(
     let unset: Vec<(&Input, String)> = manifest
         .inputs
         .iter()
-        .filter(|i| !i.required && inputs.get(&i.name).is_none_or(String::is_empty))
+        .filter(|i| {
+            !i.required && i.default.is_none() && inputs.get(&i.name).is_none_or(String::is_empty)
+        })
         .map(|i| {
             let held = if i.secret {
                 format!("scale0://{}", i.name)
@@ -503,6 +513,13 @@ impl Template {
                 return Err(invalid(format!(
                     "`{name}` is public and open to whoever comes first"
                 )));
+            }
+            let asks_url = s
+                .env
+                .values()
+                .any(|e| matches!(e, scale0_spec::EnvEntry::From(f) if f.from == "SCALE0_URL"));
+            if asks_url && !m.needs.contains(&Need::PublicUrl) {
+                return Err(invalid("its own address is a need of the template"));
             }
             if s.password.is_some() && !m.needs.contains(&Need::Password) {
                 return Err(invalid("a password is a need of the template"));

@@ -115,13 +115,27 @@ pub async fn init(
     let (_kept, template) = load(source).await?;
     let mut given = inputs(given)?;
     let m = &template.manifest;
-    // What is secret is asked at deploy.
+    // What is secret is asked at deploy. A value given now only keeps the optional variable
+    // that will hold it; it is not written.
+    let kept: Vec<String> = m
+        .inputs
+        .iter()
+        .filter(|i| i.secret && given.contains_key(&i.name))
+        .map(|i| i.name.clone())
+        .collect();
+    let left_out: Vec<&str> = m
+        .inputs
+        .iter()
+        .filter(|i| i.secret && !i.required && i.default.is_none() && !given.contains_key(&i.name))
+        .map(|i| i.name.as_str())
+        .collect();
     let mut plain = m.clone();
     plain.inputs.retain(|i| !i.secret);
     given.retain(|k, _| !m.inputs.iter().any(|i| i.secret && &i.name == k));
-    let taken = plain
+    let mut taken = plain
         .take_inputs(&given)
         .map_err(|e| error(&e).hint("pass it with --input NAME=VALUE"))?;
+    taken.extend(kept.into_iter().map(|k| (k, "given".to_string())));
     let (root, name) = (project.root.clone(), name.to_string());
     let (t, project_name) = (template.clone(), name.clone());
     let written = tokio::task::spawn_blocking(move || t.write(&root, &project_name, &taken, force))
@@ -139,6 +153,12 @@ pub async fn init(
         human.push_str(&format!(
             " At deploy, pass --input for: {}.",
             secret.join(", ")
+        ));
+    }
+    if !left_out.is_empty() {
+        human.push_str(&format!(
+            " Left out, as no value was given: {}. To keep one, run init again with --force and --input NAME=VALUE.",
+            left_out.join(", ")
         ));
     }
     if !m.notes.is_empty() {
