@@ -702,6 +702,30 @@ pub async fn down(
     finish(&done, &format!("down {name}"))
 }
 
+/// `scale0 remote backup <stack>`.
+pub async fn backup(reference: &str, store: Option<&str>) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let (id, name) = resolve(&s, reference).await?;
+    let v = s
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/stacks/{id}/backups"),
+            Some(json!({ "store": store })),
+        )
+        .await?;
+    let stores: Vec<&str> = v["stores"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .collect();
+    let human = format!(
+        "Backing up {} of {name}. `scale0 remote backups {name}` shows when it is done.",
+        stores.join(", ")
+    );
+    Ok(Success::new(v, human))
+}
+
 /// `scale0 remote backups <stack>`.
 pub async fn backups(reference: &str) -> Result<Success, CliError> {
     let s = Session::open().await?;
@@ -730,7 +754,7 @@ pub async fn backups(reference: &str) -> Result<Success, CliError> {
     }
     if human.is_empty() {
         human = format!(
-            "No restore points for {name}: one is taken before each deploy that changes a service reading a managed database."
+            "No restore points for {name} yet. `scale0 remote backup {name}` takes one where the platform runs the data."
         );
     }
     Ok(Success::new(
@@ -1100,6 +1124,123 @@ pub async fn solo_remove(name: &str) -> Result<Success, CliError> {
     Ok(Success::new(
         json!({ "removed": name }),
         format!("Server `{name}` returned. Billing for it has stopped."),
+    ))
+}
+
+/// The id of the organization's server of this name.
+async fn server_id(s: &Session, name: &str) -> Result<String, CliError> {
+    let v = s
+        .call(reqwest::Method::GET, "/v1/solo-servers", None)
+        .await?;
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .find(|server| server["name"] == name)
+        .and_then(|server| server["id"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            CliError::new(
+                "not_found",
+                crate::output::EXIT_USAGE,
+                format!("you have no server called `{name}`"),
+            )
+        })
+}
+
+/// `scale0 remote solo backup <name>`.
+pub async fn solo_backup(name: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let id = server_id(&s, name).await?;
+    let v = s
+        .call(
+            reqwest::Method::POST,
+            &format!("/v1/solo-servers/{id}/backups"),
+            None,
+        )
+        .await?;
+    let human = format!(
+        "Backing up everything on `{name}` as {}. `scale0 remote solo backups {name}` shows when it is done.",
+        v["id"].as_str().unwrap_or("?")
+    );
+    Ok(Success::new(v, human))
+}
+
+/// `scale0 remote solo backups <name>`.
+pub async fn solo_backups(name: &str) -> Result<Success, CliError> {
+    let s = Session::open().await?;
+    let id = server_id(&s, name).await?;
+    let v = s
+        .call(
+            reqwest::Method::GET,
+            &format!("/v1/solo-servers/{id}/backups"),
+            None,
+        )
+        .await?;
+    let mut human = String::from("On this server:\n");
+    for item in v["items"].as_array().into_iter().flatten() {
+        let _ = writeln!(
+            human,
+            "  {:<40} {}",
+            item["name"].as_str().unwrap_or("?"),
+            item["backed_up_at"]
+                .as_str()
+                .unwrap_or("no good backup yet"),
+        );
+    }
+    human.push_str("Server backups:\n");
+    for b in v["backups"].as_array().into_iter().flatten() {
+        let n = |k: &str| b[k].as_u64().unwrap_or(0);
+        let _ = writeln!(
+            human,
+            "  {}  {}  {} of {} done, {} failed",
+            b["id"].as_str().unwrap_or("?"),
+            b["created_at"].as_str().unwrap_or(""),
+            n("done"),
+            n("items"),
+            n("failed"),
+        );
+    }
+    if let Some(stage) = v["restore"]["stage"].as_str() {
+        let _ = writeln!(
+            human,
+            "Last restore: {stage} {}",
+            v["restore"]["detail"].as_str().unwrap_or("")
+        );
+    }
+    Ok(Success::new(v, human.trim_end().to_string()))
+}
+
+/// `scale0 remote solo restore <name> --confirm <name>`.
+pub async fn solo_restore(
+    name: &str,
+    backup: Option<&str>,
+    accept_missing: bool,
+    confirm: Option<&str>,
+) -> Result<Success, CliError> {
+    if confirm != Some(name) {
+        return Err(CliError::new(
+            "confirmation_required",
+            crate::output::EXIT_CONFIRMATION,
+            format!(
+                "restoring `{name}` replaces its host: everything on it is overwritten, and what was written after the backup is lost"
+            ),
+        )
+        .hint(format!("re-run with --confirm {name}")));
+    }
+    let s = Session::open().await?;
+    let id = server_id(&s, name).await?;
+    s.call(
+        reqwest::Method::POST,
+        &format!("/v1/solo-servers/{id}/restore"),
+        Some(json!({ "backup": backup, "confirm": name, "accept_missing": accept_missing })),
+    )
+    .await?;
+    Ok(Success::new(
+        json!({ "restoring": name }),
+        format!(
+            "Restoring `{name}` onto a new host. Its apps are stopped until the data is back. \
+             `scale0 remote solo backups {name}` shows how far it is."
+        ),
     ))
 }
 

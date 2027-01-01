@@ -148,6 +148,24 @@ pub enum SoloAction {
     },
     /// Return a Solo server that nothing is placed on.
     Remove { name: String },
+    /// Back up everything on a Solo server now.
+    Backup { name: String },
+    /// Show what is on a Solo server, its backups and its last restore.
+    Backups { name: String },
+    /// Put a Solo server on a new host and load its backups. Everything on the old host is gone,
+    /// and what was written after the backup is lost.
+    Restore {
+        name: String,
+        /// A backup from `backups`; without it, the newest good backup of each thing.
+        #[arg(long)]
+        backup: Option<String>,
+        /// Restore even though something has no good backup and will start empty.
+        #[arg(long)]
+        accept_missing: bool,
+        /// Type the server's name to confirm.
+        #[arg(long)]
+        confirm: Option<String>,
+    },
 }
 
 /// Hosted operations. A stack is `<project>/<env>` or its id.
@@ -218,14 +236,22 @@ pub enum RemoteAction {
     Where { stack: String },
     /// Show the builds of a hosted stack's repository and the end of what each wrote.
     Builds { stack: String },
-    /// List the restore points of a hosted stack's databases.
+    /// Take a backup of a hosted stack's databases and volumes now.
+    Backup {
+        stack: String,
+        /// One database's service name, or `volume:<name>`; without it, everything.
+        #[arg(long)]
+        store: Option<String>,
+    },
+    /// List the restore points of a hosted stack's databases and volumes.
     Backups { stack: String },
-    /// Replace a database's data with a restore point (it is unavailable meanwhile).
+    /// Replace the data of a database or volume with a restore point (it is unavailable
+    /// meanwhile).
     Restore {
         stack: String,
         /// A restore point from `backups`.
         point: String,
-        /// The database's service name.
+        /// The database's service name, or `volume:<name>`.
         #[arg(long, default_value = "postgres")]
         store: String,
         /// Type the stack as `<project>/<env>` to confirm.

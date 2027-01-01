@@ -87,6 +87,22 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
                 SoloAction::List => remote::solo_list().await,
                 SoloAction::Create { name, size } => remote::solo_create(&name, size).await,
                 SoloAction::Remove { name } => remote::solo_remove(&name).await,
+                SoloAction::Backup { name } => remote::solo_backup(&name).await,
+                SoloAction::Backups { name } => remote::solo_backups(&name).await,
+                SoloAction::Restore {
+                    name,
+                    backup,
+                    accept_missing,
+                    confirm,
+                } => {
+                    remote::solo_restore(
+                        &name,
+                        backup.as_deref(),
+                        accept_missing,
+                        confirm.as_deref(),
+                    )
+                    .await
+                }
             },
             RemoteAction::Place {
                 stack,
@@ -101,6 +117,7 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
             RemoteAction::Metrics { stack } => remote::metrics(&stack).await,
             RemoteAction::Where { stack } => remote::whereabouts(&stack).await,
             RemoteAction::Builds { stack } => remote::builds(&stack).await,
+            RemoteAction::Backup { stack, store } => remote::backup(&stack, store.as_deref()).await,
             RemoteAction::Backups { stack } => remote::backups(&stack).await,
             RemoteAction::Restore {
                 stack,
