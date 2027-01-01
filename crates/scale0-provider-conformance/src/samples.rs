@@ -103,6 +103,7 @@ pub fn workload(name: &str, model: ComputeModel) -> WorkloadSpec {
         schedule: None,
         env: BTreeMap::new(),
         secret_refs: BTreeMap::new(),
+        env_from: BTreeMap::new(),
         volumes: vec![],
         network: net_key(),
         host: (model == ComputeModel::HostAgent).then(host_key),

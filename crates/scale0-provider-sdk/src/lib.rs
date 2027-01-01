@@ -31,6 +31,6 @@ pub use provider::{
 };
 pub use secret::{GeneratedSecret, SecretRef, SecretResolver, SecretValue};
 pub use spec::{
-    Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, RegistrySpec, ResourceSpec,
-    StorePlacement, StoreSpec, VolumeMount, VolumeSpec, WorkloadSpec,
+    Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, PASSWORD_VAR, RegistrySpec,
+    ResourceSpec, StorePlacement, StoreSpec, VolumeMount, VolumeSpec, WorkloadSpec, copy_variables,
 };

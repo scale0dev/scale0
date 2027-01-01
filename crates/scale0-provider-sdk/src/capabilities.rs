@@ -108,6 +108,8 @@ pub struct Capabilities {
     pub network: NetworkSupport,
     pub ingress: IngressSupport,
     pub volumes: bool,
+    /// A public service can ask visitors for a password.
+    pub password: bool,
     pub registry: bool,
     pub scale_to_zero: ScaleToZero,
     pub cold_start: ColdStartClass,
@@ -177,6 +179,9 @@ impl Capabilities {
                     && self.scale_to_zero == ScaleToZero::None
                 {
                     return Err("scale-to-zero is not supported".into());
+                }
+                if w.secret_refs.contains_key(crate::PASSWORD_VAR) && !self.password {
+                    return Err("a password in front of a service is not supported".into());
                 }
                 if !w.volumes.is_empty() && !self.volumes {
                     return Err("persistent volumes are not supported".into());

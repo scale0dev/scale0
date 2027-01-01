@@ -28,6 +28,10 @@
         {
           "$ref": "#/$defs/SecretEntry",
           "description": "A reference such as `vault://prod/stripe-key`; resolved at runtime."
+        },
+        {
+          "$ref": "#/$defs/FromEntry",
+          "description": "The value of another variable the service is given, under this name (TPL-004)."
         }
       ],
       "description": "An environment variable value: a plain string or a reference to a secret."
@@ -90,6 +94,19 @@
           "default": null
         }
       },
+      "type": "object"
+    },
+    "FromEntry": {
+      "additionalProperties": false,
+      "description": "`{ from = \"POSTGRES_URL\" }`",
+      "properties": {
+        "from": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "from"
+      ],
       "type": "object"
     },
     "GpuTier": {
@@ -331,6 +348,18 @@
           ],
           "default": null,
           "description": "What this entry is. Inferred from the name for `postgres`/`redis`/`queue`/`storage`,\notherwise `container`."
+        },
+        "password": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SecretEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A public service: visitors are asked for this password first (TPL-006)."
         },
         "persistence": {
           "default": null,

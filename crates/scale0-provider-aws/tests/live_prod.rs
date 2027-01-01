@@ -56,6 +56,7 @@ fn workload(name: &str, image: &str, port: Option<u16>) -> WorkloadSpec {
         schedule: None,
         env: BTreeMap::new(),
         secret_refs: BTreeMap::new(),
+        env_from: BTreeMap::new(),
         volumes: Vec::new(),
         network: key(ResourceKind::Network, "net"),
         host: None,

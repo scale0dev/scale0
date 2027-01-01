@@ -204,6 +204,9 @@ pub struct WorkloadSpec {
     pub env: BTreeMap<String, String>,
     /// Environment variables resolved from secret references at runtime.
     pub secret_refs: BTreeMap<String, String>,
+    /// Variables that take the value of another one the service is given: name to source.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env_from: BTreeMap<String, String>,
     pub volumes: Vec<VolumeMount>,
     pub network: ResourceKey,
     /// Host to place on, for `HostAgent`.
@@ -297,4 +300,26 @@ pub struct RegistrySpec {
     /// The provider also builds sources into this registry (no scale0 host does it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builder: bool,
+}
+
+/// The entry of [`WorkloadSpec::secret_refs`] that holds the password visitors are asked for. It
+/// is never given to the app.
+pub const PASSWORD_VAR: &str = "SCALE0_PASSWORD";
+
+/// Gives each variable of `env_from` the value of its source, which must be in `env`.
+///
+/// # Errors
+/// The first source the service is not given.
+pub fn copy_variables<V: Clone>(
+    env_from: &BTreeMap<String, String>,
+    env: &mut BTreeMap<String, V>,
+) -> Result<(), String> {
+    for (name, from) in env_from {
+        let value = env
+            .get(from)
+            .cloned()
+            .ok_or_else(|| format!("`{name}` takes `{from}`, which the service is not given"))?;
+        env.insert(name.clone(), value);
+    }
+    Ok(())
 }

@@ -10,16 +10,18 @@ mod output;
 mod project;
 mod remote;
 mod runtime;
+mod template;
 mod wiring;
 
 use clap::Parser;
-use cli::{Cli, Command, DbAction, RemoteAction, SoloAction};
+use cli::{Cli, Command, DbAction, RemoteAction, SoloAction, TemplateAction};
 use output::{CliError, Success, emit};
 use std::process::ExitCode;
 
 fn command_name(c: &Command) -> &'static str {
     match c {
         Command::Init { .. } => "init",
+        Command::Template { .. } => "template",
         Command::Plan => "plan",
         Command::Up { .. } => "up",
         Command::Down { .. } => "down",
@@ -40,8 +42,23 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
     match cli.command {
         Command::Init {
             force,
-            ref template,
-        } => commands::init(g, force, template).await,
+            template: ref source,
+            ref inputs,
+            ref name,
+        } => {
+            if source == "auto" {
+                commands::init(g, force).await
+            } else {
+                let name = match name {
+                    Some(n) => n.clone(),
+                    None => commands::directory_name(g)?,
+                };
+                template::init(g, force, source, inputs, &name).await
+            }
+        }
+        Command::Template {
+            action: TemplateAction::Upgrade { ref source },
+        } => template::upgrade(g, source).await,
         Command::Plan => commands::plan(g).await,
         Command::Up { confirm } => commands::up(g, confirm).await,
         Command::Down { yes, confirm } => commands::down(g, yes, confirm).await,
@@ -61,6 +78,7 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
         Command::Remote { action } => match action {
             RemoteAction::Ps => remote::ps().await,
             RemoteAction::Up { stack } => remote::up(&stack, g.quiet).await,
+            RemoteAction::Deploy { stack, inputs } => remote::deploy(g, &stack, &inputs).await,
             RemoteAction::Down { stack, confirm } => {
                 remote::down(&stack, confirm.as_deref(), g.quiet).await
             }

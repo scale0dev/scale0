@@ -109,6 +109,7 @@ pub fn capabilities() -> Capabilities {
         },
         ingress: IngressSupport::Both,
         volumes: true,
+        password: false,
         registry: true,
         scale_to_zero: ScaleToZero::ContainerLevel,
         cold_start: ColdStartClass::Seconds,

@@ -6,9 +6,9 @@
 use crate::error::PlanError;
 use crate::state::{Lifecycle, StackState};
 use scale0_provider_sdk::{
-    Capabilities, Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, RegistrySpec,
-    ResourceKey, ResourceKind, ResourceSpec, StorePlacement, StoreSpec, VolumeMount, VolumeSpec,
-    WorkloadSpec,
+    Capabilities, Exposure, HostSpec, ImageSource, IngressSpec, NetworkSpec, PASSWORD_VAR,
+    RegistrySpec, ResourceKey, ResourceKind, ResourceSpec, StorePlacement, StoreSpec, VolumeMount,
+    VolumeSpec, WorkloadSpec,
 };
 use scale0_spec::{
     ComputeModel, EnvEntry, GpuTier, MachineSize, ResolvedStack, StackMode, StoreKind,
@@ -257,17 +257,28 @@ pub fn expand(
         let wkey = key(ResourceKind::Workload, name);
         let mut env = BTreeMap::new();
         let mut secret_refs = BTreeMap::new();
+        let mut env_from = BTreeMap::new();
         for (k, v) in stack.env.iter().chain(w.env.iter()) {
             match v {
+                EnvEntry::From(f) => {
+                    env.remove(k);
+                    secret_refs.remove(k);
+                    env_from.insert(k.clone(), f.from.clone());
+                }
                 EnvEntry::Plain(p) => {
+                    env_from.remove(k);
                     secret_refs.remove(k);
                     env.insert(k.clone(), p.clone());
                 }
                 EnvEntry::Secret(s) => {
+                    env_from.remove(k);
                     env.remove(k);
                     secret_refs.insert(k.clone(), s.secret_ref.clone());
                 }
             }
+        }
+        if let Some(password) = &w.password {
+            secret_refs.insert(PASSWORD_VAR.to_string(), password.clone());
         }
         let mut mounts = Vec::new();
         for v in &w.volumes {
@@ -338,6 +349,7 @@ pub fn expand(
                 schedule: w.schedule.clone(),
                 env,
                 secret_refs,
+                env_from,
                 volumes: mounts,
                 network: net_key.clone(),
                 host: (!prod).then(|| host_for(w.gpu)),

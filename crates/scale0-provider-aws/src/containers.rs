@@ -389,6 +389,21 @@ async fn environment(
         plain.remove(k);
         secret.insert(k.clone(), v.expose().to_string());
     }
+    // A copy of a secret stays a secret.
+    for (name, from) in &w.env_from {
+        if let Some(value) = secret.get(from).cloned() {
+            plain.remove(name);
+            secret.insert(name.clone(), value);
+        } else if let Some(value) = plain.get(from).cloned() {
+            secret.remove(name);
+            plain.insert(name.clone(), value);
+        } else {
+            return Err(ProviderError::new(
+                ErrorKind::InvalidSpec,
+                format!("`{name}` takes `{from}`, which the service is not given"),
+            ));
+        }
+    }
     Ok((plain, secret))
 }
 

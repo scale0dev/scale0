@@ -87,6 +87,7 @@ pub fn capabilities(cold_start: ColdStartClass) -> Capabilities {
         },
         ingress: IngressSupport::HostProxy,
         volumes: true,
+        password: false,
         registry: false,
         scale_to_zero: ScaleToZero::ContainerLevel,
         cold_start,
@@ -777,6 +778,8 @@ impl DockerSession {
         for (k, v) in &req.runtime_secrets {
             env.insert(k.clone(), v.expose().to_string());
         }
+        scale0_provider_sdk::copy_variables(&w.env_from, &mut env)
+            .map_err(|m| ProviderError::new(ErrorKind::InvalidSpec, m).for_resource(&req.key))?;
 
         let mut labels = names::labels_for(
             &req.marker,

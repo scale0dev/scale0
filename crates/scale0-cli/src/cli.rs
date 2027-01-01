@@ -41,9 +41,20 @@ pub enum Command {
         /// Overwrite an existing scale0.toml.
         #[arg(long)]
         force: bool,
-        /// Project template (reserved; only `auto` exists).
+        /// `auto`, an official template, a directory or an https git address (`url#directory`).
         #[arg(long, default_value = "auto")]
         template: String,
+        /// A template's question: `NAME=VALUE`.
+        #[arg(long = "input")]
+        inputs: Vec<String>,
+        /// The project's name; the directory's by default.
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Work with the template this project was made from.
+    Template {
+        #[command(subcommand)]
+        action: TemplateAction,
     },
     /// Show what `up` would change, without changing anything.
     Plan,
@@ -168,6 +179,15 @@ pub enum SoloAction {
     },
 }
 
+#[derive(Debug, Subcommand)]
+pub enum TemplateAction {
+    /// Take a newer version's images and secrets; every other line stays yours.
+    Upgrade {
+        /// The template again: its name, directory or git address.
+        source: String,
+    },
+}
+
 /// Hosted operations. A stack is `<project>/<env>` or its id.
 #[derive(Debug, Subcommand)]
 pub enum RemoteAction {
@@ -175,6 +195,15 @@ pub enum RemoteAction {
     Ps,
     /// Converge a hosted stack, streaming progress.
     Up { stack: String },
+    /// Save this directory's scale0.toml to a hosted stack, making the stack and any secrets
+    /// its template asks for, and deploy it.
+    Deploy {
+        /// `<project>/<env>`.
+        stack: String,
+        /// A template's question: `NAME=VALUE`.
+        #[arg(long = "input")]
+        inputs: Vec<String>,
+    },
     /// Destroy a hosted stack.
     Down {
         stack: String,

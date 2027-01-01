@@ -232,17 +232,19 @@ impl Engine {
         let all = stack
             .env
             .values()
-            .chain(stack.workloads.values().flat_map(|w| w.env.values()));
-        for e in all {
-            if let scale0_spec::EnvEntry::Secret(s) = e
-                && !s.secret_ref.contains('#')
-                && !versions.contains_key(&s.secret_ref)
-            {
+            .chain(stack.workloads.values().flat_map(|w| w.env.values()))
+            .filter_map(|e| match e {
+                scale0_spec::EnvEntry::Secret(s) => Some(&s.secret_ref),
+                _ => None,
+            })
+            .chain(stack.workloads.values().filter_map(|w| w.password.as_ref()));
+        for r in all {
+            if !r.contains('#') && !versions.contains_key(r) {
                 let v = resolver
-                    .version(&t.stack_id, &s.secret_ref)
+                    .version(&t.stack_id, r)
                     .await
-                    .map_err(|m| EngineError::SecretResolve(format!("{}: {m}", s.secret_ref)))?;
-                versions.insert(s.secret_ref.clone(), v);
+                    .map_err(|m| EngineError::SecretResolve(format!("{r}: {m}")))?;
+                versions.insert(r.clone(), v);
             }
         }
         let tag = |e: &mut scale0_spec::EnvEntry| {
@@ -254,6 +256,11 @@ impl Engine {
         };
         stack.env.values_mut().for_each(tag);
         for w in stack.workloads.values_mut() {
+            if let Some(r) = &mut w.password
+                && let Some(v) = versions.get(r)
+            {
+                *r = format!("{r}#{v}");
+            }
             w.env.values_mut().for_each(tag);
         }
         Ok(())

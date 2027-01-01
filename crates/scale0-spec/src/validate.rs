@@ -165,6 +165,15 @@ fn validate_env(path: &str, env: &BTreeMap<String, EnvEntry>, c: &mut Collector)
                 "must match [A-Za-z_][A-Za-z0-9_]*",
             );
         }
+        // The platform carries a service's sign-in password under this name and keeps it from
+        // the app.
+        if key == "SCALE0_PASSWORD" {
+            c.add(
+                &p,
+                IssueCode::InvalidFormat,
+                "is reserved; set `password = { secret_ref = \"scale0://NAME\" }` on the service",
+            );
+        }
         match entry {
             EnvEntry::Secret(s) => {
                 if !is_secret_ref(&s.secret_ref) {
@@ -172,6 +181,15 @@ fn validate_env(path: &str, env: &BTreeMap<String, EnvEntry>, c: &mut Collector)
                         format!("{p}.secret_ref"),
                         IssueCode::InvalidFormat,
                         "must look like `scheme://path`",
+                    );
+                }
+            }
+            EnvEntry::From(f) => {
+                if !is_env_key(&f.from) || f.from == *key {
+                    c.add(
+                        format!("{p}.from"),
+                        IssueCode::InvalidFormat,
+                        "must name another variable of the service",
                     );
                 }
             }

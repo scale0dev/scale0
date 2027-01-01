@@ -21,10 +21,12 @@ scale0-provider-docker = { workspace = true }
 scale0-provider-sdk = { workspace = true }
 scale0-proxy = { workspace = true }
 scale0-spec = { workspace = true }
+scale0-template = { workspace = true }
+tempfile = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs", "signal", "net", "io-std", "io-util"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "fs", "signal", "net", "io-std", "io-util", "process"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }

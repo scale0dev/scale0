@@ -6,6 +6,7 @@ pub mod auto;
 pub mod body;
 pub mod dbroute;
 pub mod dbtunnel;
+pub mod gate;
 pub mod proto;
 pub mod routes;
 pub mod server;

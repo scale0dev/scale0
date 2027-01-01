@@ -128,12 +128,19 @@ fn detect(root: &Path, name: &str) -> Detected {
     }
 }
 
-pub async fn init(g: &Global, force: bool, template: &str) -> Result<Success, CliError> {
-    if template != "auto" {
-        return Err(CliError::usage(format!(
-            "unknown template `{template}`; only `auto` exists"
-        )));
-    }
+/// The name a project made in this directory takes.
+pub fn directory_name(g: &Global) -> Result<String, CliError> {
+    let project = Project::locate(g.config.as_deref())?;
+    let dir = project
+        .root
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("app");
+    Ok(sanitize_name(dir))
+}
+
+/// `scale0 init` with no template: a config for what is here.
+pub async fn init(g: &Global, force: bool) -> Result<Success, CliError> {
     let project = Project::locate(g.config.as_deref())?;
     if project.config_path.exists() && !force {
         return Err(
@@ -141,12 +148,7 @@ pub async fn init(g: &Global, force: bool, template: &str) -> Result<Success, Cl
                 .hint("pass --force to overwrite it"),
         );
     }
-    let dir_name = project
-        .root
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("app");
-    let found = detect(&project.root, &sanitize_name(dir_name));
+    let found = detect(&project.root, &directory_name(g)?);
     // Never ship a config scale0 itself would reject.
     scale0_spec::parse_config(&found.toml)
         .map_err(|e| CliError::internal(format!("generated config is invalid: {e}")))?;

@@ -16,7 +16,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::service::TowerToHyperService;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -76,6 +76,11 @@ struct Inner {
     parked: arc_swap::ArcSwap<BTreeSet<String>>,
     /// Names of something that is being moved: they answer that they are back shortly.
     moving: arc_swap::ArcSwap<BTreeSet<String>>,
+    /// Services behind a password, by service name.
+    passwords: arc_swap::ArcSwap<BTreeMap<String, String>>,
+    gate: crate::gate::Gate,
+    /// Set where HTTPS is served: the sign-in page is not offered over plain HTTP.
+    gate_requires_tls: std::sync::atomic::AtomicBool,
 }
 
 /// An upstream on the same host or the next one answers far sooner than this.
@@ -110,6 +115,9 @@ impl Proxy {
                 named: Mutex::default(),
                 parked: arc_swap::ArcSwap::from_pointee(BTreeSet::new()),
                 moving: arc_swap::ArcSwap::from_pointee(BTreeSet::new()),
+                passwords: arc_swap::ArcSwap::from_pointee(BTreeMap::new()),
+                gate: crate::gate::Gate::default(),
+                gate_requires_tls: std::sync::atomic::AtomicBool::new(false),
             }),
         }
     }
@@ -120,6 +128,19 @@ impl Proxy {
     /// [`StaleGeneration`] when the table is older than the live one.
     pub fn set_routes(&self, set: &RouteSet) -> Result<(), StaleGeneration> {
         self.inner.routes.swap(set)
+    }
+
+    /// The services behind a password, by service name, with their passwords. Replaces the
+    /// previous set; set it before the routes, so that no route is open in between.
+    pub fn set_passwords(&self, passwords: BTreeMap<String, String>) {
+        self.inner.passwords.store(Arc::new(passwords));
+    }
+
+    /// From now on a visitor of a password-protected name on plain HTTP is sent to HTTPS first.
+    pub fn require_tls_for_sign_in(&self) {
+        self.inner
+            .gate_requires_tls
+            .store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The names that answer with the paused page. Replaces the previous set; a name that also
@@ -599,6 +620,26 @@ impl Proxy {
                 return paused_page();
             }
             return text(StatusCode::NOT_FOUND, "unknown host");
+        };
+        let password = self.inner.passwords.load().get(service.name()).cloned();
+        let req = match password {
+            Some(password) => {
+                let visit = crate::gate::Visit {
+                    password: &password,
+                    host: host.as_deref().unwrap_or_default(),
+                    peer,
+                    tls,
+                    require_tls: self
+                        .inner
+                        .gate_requires_tls
+                        .load(std::sync::atomic::Ordering::Relaxed),
+                };
+                match self.inner.gate.pass(visit, req).await {
+                    Ok(req) => req,
+                    Err(answer) => return answer,
+                }
+            }
+            None => req,
         };
         service.touch();
         let guard = service.open_stream();

@@ -1,0 +1,22 @@
+[package]
+name = "scale0-template"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license = "Apache-2.0"
+
+[dependencies]
+base64 = "0.23.1"
+getrandom = { workspace = true }
+hex = { workspace = true }
+scale0-spec = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml_edit = "0.25.22"
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }

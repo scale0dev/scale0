@@ -3,7 +3,9 @@
 //! `ps` against a scale0 control plane. The CLI never holds cloud credentials; the control plane
 //! does the provisioning.
 
+use crate::cli::Global;
 use crate::output::{CliError, EXIT_PARTIAL, EXIT_UNAVAILABLE, Success};
+use crate::project::Project;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -492,6 +494,60 @@ pub async fn up(reference: &str, quiet: bool) -> Result<Success, CliError> {
     if let Some(p) = price {
         success.data["price"] = p;
     }
+    Ok(success)
+}
+
+/// `scale0 remote deploy <project>/<env>`: one request makes what is missing and deploys
+/// (ENG-17). The control plane generates the secrets; the ones it shows are printed once.
+pub async fn deploy(g: &Global, reference: &str, inputs: &[String]) -> Result<Success, CliError> {
+    let (project, env) = reference
+        .split_once('/')
+        .ok_or_else(|| CliError::usage("name the stack as <project>/<env>"))?;
+    let here = Project::locate(g.config.as_deref())?;
+    let config = tokio::fs::read_to_string(&here.config_path)
+        .await
+        .map_err(|e| CliError::io("reading scale0.toml", &e))?;
+    let manifest = match tokio::fs::read_to_string(here.root.join(scale0_template::MANIFEST)).await
+    {
+        Ok(text) => Some(
+            serde_json::from_str::<Value>(&text)
+                .map_err(|e| CliError::usage(format!("template.json: {e}")))?,
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(CliError::io("reading template.json", &e)),
+    };
+    let inputs = crate::template::inputs(inputs)?;
+    let s = Session::open().await?;
+    let made = s
+        .call(
+            reqwest::Method::POST,
+            "/v1/templates/deploy",
+            Some(json!({
+                "project": project,
+                "env": env,
+                "config": config,
+                "manifest": manifest,
+                "inputs": inputs,
+            })),
+        )
+        .await?;
+    // Printed before the deploy is followed: a generated password is told this once.
+    let shown = made["shown"].as_object().cloned().unwrap_or_default();
+    if !shown.is_empty() {
+        use std::io::Write as _;
+        let mut out = std::io::stderr();
+        let _ = writeln!(out, "Keep these; they are shown once:");
+        for (name, value) in &shown {
+            let _ = writeln!(out, "  {name} = {}", value.as_str().unwrap_or_default());
+        }
+    }
+    let op = made["operation_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let done = s.follow(&op, g.quiet).await?;
+    let mut success = finish(&done, &format!("deploy {reference}"))?;
+    success.data["stack"] = made["stack_id"].clone();
     Ok(success)
 }
 

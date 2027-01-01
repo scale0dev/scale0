@@ -180,6 +180,7 @@ pub fn full_capabilities() -> Capabilities {
         },
         ingress: IngressSupport::Both,
         volumes: true,
+        password: true,
         registry: true,
         scale_to_zero: ScaleToZero::ContainerLevel,
         cold_start: ColdStartClass::SubSecond,

@@ -92,6 +92,9 @@ pub struct Workload {
     pub schedule: Option<String>,
     pub env: BTreeMap<String, EnvEntry>,
     pub volumes: Vec<Volume>,
+    /// The secret a visitor must give before the service answers them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
     /// The dedicated server it runs on; `None` runs on shared hosts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub solo: Option<String>,
@@ -262,6 +265,7 @@ impl StackConfig {
                     schedule: svc.schedule.clone(),
                     env: svc.env.clone(),
                     volumes: svc.volumes.iter().map(to_volume).collect(),
+                    password: svc.password.as_ref().map(|p| p.secret_ref.clone()),
                     solo: svc.solo.clone(),
                 },
             );

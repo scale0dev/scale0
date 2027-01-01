@@ -57,6 +57,15 @@ pub enum EnvEntry {
     Plain(String),
     /// A reference such as `vault://prod/stripe-key`; resolved at runtime.
     Secret(SecretEntry),
+    /// The value of another variable the service is given, under this name (TPL-004).
+    From(FromEntry),
+}
+
+/// `{ from = "POSTGRES_URL" }`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FromEntry {
+    pub from: String,
 }
 
 /// `{ secret_ref = "scheme://path" }`
@@ -127,6 +136,9 @@ pub struct ServiceConfig {
     /// Persistent volumes.
     #[serde(default)]
     pub volumes: Vec<VolumeConfig>,
+    /// A public service: visitors are asked for this password first (TPL-006).
+    #[serde(default)]
+    pub password: Option<SecretEntry>,
     /// Cron schedule (5-field) for `kind = "cron"`.
     #[serde(default)]
     pub schedule: Option<String>,
