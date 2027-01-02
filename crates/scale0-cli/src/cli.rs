@@ -38,6 +38,9 @@ pub struct Global {
 pub enum Command {
     /// Write a scale0.toml for this project.
     Init {
+        /// The folder to create the project in; the current one by default.
+        #[arg(value_name = "FOLDER")]
+        dir: Option<PathBuf>,
         /// Overwrite an existing scale0.toml.
         #[arg(long)]
         force: bool,

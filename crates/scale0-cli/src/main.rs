@@ -41,21 +41,12 @@ async fn dispatch(cli: Cli) -> Result<Success, CliError> {
     let g = &cli.global;
     match cli.command {
         Command::Init {
+            ref dir,
             force,
             template: ref source,
             ref inputs,
             ref name,
-        } => {
-            if source == "auto" {
-                commands::init(g, force).await
-            } else {
-                let name = match name {
-                    Some(n) => n.clone(),
-                    None => commands::directory_name(g)?,
-                };
-                template::init(g, force, source, inputs, &name).await
-            }
-        }
+        } => commands::init_in(g, dir.as_deref(), force, source, inputs, name.as_deref()).await,
         Command::Template {
             action: TemplateAction::Upgrade { ref source },
         } => template::upgrade(g, source).await,

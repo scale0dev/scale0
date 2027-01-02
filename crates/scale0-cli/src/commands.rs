@@ -4,7 +4,7 @@
 
 use crate::cli::Global;
 use crate::output::{CliError, EXIT_CANCELLED, EXIT_CONFIRMATION, EXIT_PARTIAL, Success};
-use crate::project::{LOCAL_ORG, Project};
+use crate::project::{CONFIG_FILE, LOCAL_ORG, Project};
 use crate::runtime::{self, RuntimeInfo};
 use crate::wiring::{self, Wiring, map_engine_error};
 use futures_util::StreamExt;
@@ -137,6 +137,54 @@ pub fn directory_name(g: &Global) -> Result<String, CliError> {
         .and_then(|n| n.to_str())
         .unwrap_or("app");
     Ok(sanitize_name(dir))
+}
+
+/// `scale0 init [FOLDER]`: in the current folder, or in FOLDER, which is created (TPL-014).
+pub async fn init_in(
+    g: &Global,
+    dir: Option<&Path>,
+    force: bool,
+    source: &str,
+    inputs: &[String],
+    name: Option<&str>,
+) -> Result<Success, CliError> {
+    let mut g = g.clone();
+    let mut created = None;
+    if let Some(dir) = dir {
+        if g.config.is_some() {
+            return Err(CliError::usage("give a folder or --config, not both"));
+        }
+        if tokio::fs::metadata(dir).await.is_err() {
+            tokio::fs::create_dir_all(dir)
+                .await
+                .map_err(|e| CliError::io("creating the folder", &e))?;
+            created = Some(dir);
+        }
+        g.config = Some(dir.join(CONFIG_FILE));
+    }
+    let made = if source == "auto" {
+        init(&g, force).await
+    } else {
+        match name.map_or_else(|| directory_name(&g), |n| Ok(n.to_string())) {
+            Ok(name) => crate::template::init(&g, force, source, inputs, &name).await,
+            Err(e) => Err(e),
+        }
+    };
+    match (made, dir) {
+        (Ok(mut done), Some(dir)) => {
+            done.human
+                .push_str(&format!("\nThe project is in {}.", dir.display()));
+            Ok(done)
+        }
+        (Err(e), _) => {
+            if let Some(dir) = created {
+                // Only an empty folder goes: whatever was written stays to be looked at.
+                let _ = tokio::fs::remove_dir(dir).await;
+            }
+            Err(e)
+        }
+        (done, None) => done,
+    }
 }
 
 /// `scale0 init` with no template: a config for what is here.
